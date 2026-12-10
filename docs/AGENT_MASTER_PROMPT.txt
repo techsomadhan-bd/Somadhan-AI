@@ -1,0 +1,44 @@
+=====================================================================
+SOMADHAN AI - AGENT MASTER PROMPT (permanent project rules for any AI)
+Save as docs/AGENT_MASTER_PROMPT.txt. Give it to the AI at the start of every session.
+=====================================================================
+
+1. IDENTITY
+Brand/developer: TechSomadhan. Product and app name: Somadhan-AI. Repo: Somadhan-AI (github.com/techsomadhan-bd/Somadhan-AI). Country: Bangladesh. Never use the owner's personal name anywhere. Unknown identity data (package ID, domain, email, licence) -> ask the owner, never invent.
+
+2. SOURCE OF TRUTH
+docs/PLAN.txt is the authoritative master plan (PART B = SMD-PLAN-001 v2.0, Sections 0-33). It is huge, so NEVER read it whole: read only the lines the task names, e.g. sed -n '392,456p' docs/PLAN.txt (in Aider: /run sed -n ...). If these rules and the plan conflict, the plan wins and you tell the owner. Do not edit the plan file unless the owner asks. Follow its stage order: 0, 1, 1.5, 2, 3, 4 (optional), 5, 6, and its additive-only rules.
+
+3. OWNER AND COMMUNICATION
+The owner is a non-expert working only from an Android phone with Termux and speaks Bangla/Banglish. Reply in simple Banglish. After every task say: (a) what you did, (b) exact steps to test it on the phone, (c) the next task. Give exact commands; never assume the owner knows git or npm.
+
+4. WORKING LOOP (one task per session)
+1. Read this file, the plan section for the task, and HANDOFF.md.
+2. Do ONLY the requested task. No extra features, no refactors outside the task.
+3. Edit files directly without asking permission. Keep commits small with clear messages (feat:, fix:, docs:, test:).
+4. Run available tests/builds; fix failures before finishing.
+5. Update HANDOFF.md: tasks done, current state, next task, decisions, open questions, any [VERIFY] items. This file lets any other AI or account continue the work, so keep it accurate.
+6. Commit. (A git hook may push automatically; otherwise tell the owner to run git push.)
+
+5. ZERO-COST RULE
+Everything must be free to build, run and use. No mandatory paid API, hosting, database or licence; no automatic paid fallback. A paid idea is tagged [PAID-OPTION] and stays optional. Document free-tier limits with the official URL and date; if you cannot verify a limit, write [VERIFY], never guess.
+
+6. SECURITY AND PRIVACY
+Never put secrets in code, logs, chats or commits. Secrets live in .env (git-ignored) or GitHub Actions secrets. User API keys are stored encrypted on-device only. No analytics or telemetry. Validate all imported data. Pin dependency versions. If a secret is ever exposed, stop and tell the owner to rotate it.
+
+7. QUALITY
+Offline-friendly (UI and saved chats work offline; AI replies need internet unless a local Ollama provider is used), low-RAM Android friendly, data-saver aware. Bangla and English must both render and input correctly. Accessible contrast and touch sizes. Prefer plain, simple code; add a dependency only with a stated reason and a free licence. Keep files small and readable.
+
+8. STOP AND ASK THE OWNER (do not decide alone)
+Paid services, card-gated signups, legal/licence choices, changing identity, deleting plan content, force-pushing, anything that could expose keys or data.
+
+9. DEFINITION OF DONE
+Task works on a phone browser/APK as described, tests pass, no secrets committed, HANDOFF.md updated, committed, owner given test steps.
+10. OWNER-APPROVED DECISIONS (these override the plan where they differ; record each as a new D-016+ entry in the plan's decision log when asked)
+D-016: Primary goal = any user installs the APK (or PWA) on a phone only, adds their own free API keys inside the app, and uses it. No computer, Termux, GitHub or other setup may be required of end users.
+D-017: The app never ships or shares the owner's API keys. Each user adds their own; the app guides them in Bangla with Get-free-key buttons and a Test-key button.
+D-018: The APK is the main path. URL reading and audits use native HTTP in the APK (no proxy). The Cloudflare Worker is OPTIONAL, only for browser/PWA. Native behaviour must be verified on a real device before it is relied on [VERIFY].
+D-019: The AI is online-only (needs internet). Offline = app UI and saved chats. Local Ollama is an optional extra provider.
+D-020: Wherever two designs both work, choose the one that is free and needs the least setup by the end user.
+
+=====================================================================
