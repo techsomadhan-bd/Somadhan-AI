@@ -43,21 +43,25 @@ jobs:
 
       - name: Harden AndroidManifest (S29)
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/android:allowBackup="true"/android:allowBackup="false"/g' "$MANIFEST"
-          if ! grep -q 'android:allowBackup=' "$MANIFEST"; then
-            sed -i 's/<application /<application android:allowBackup="false" /' "$MANIFEST"
-          fi
-          if ! grep -q 'android:usesCleartextTraffic=' "$MANIFEST"; then
-            sed -i 's/<application /<application android:usesCleartextTraffic="false" /' "$MANIFEST"
-          fi
+          node -e '
+            const fs = require("node:fs");
+            const path = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(path, "utf8");
+            xml = xml.replace(/android:allowBackup="true"/g, "android:allowBackup=\"false\"");
+            if (!xml.includes("android:allowBackup=")) {
+              xml = xml.replace(/<application\b/, "<application android:allowBackup=\"false\"");
+            }
+            if (!xml.includes("android:usesCleartextTraffic=")) {
+              xml = xml.replace(/<application\b/, "<application android:usesCleartextTraffic=\"false\"");
+            }
+            fs.writeFileSync(path, xml);
+          '
 
       - name: Build Debug APK
         working-directory: android
         run: ./gradlew assembleDebug
 
       - name: Build Signed Release APK (when keystore secrets are configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         working-directory: android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -65,13 +69,17 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
-          ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
-            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASS"
-          rm -f release.keystore
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASS"
+            rm -f release.keystore
+          else
+            echo "No signing keystore secret configured; skipping signed release APK."
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
