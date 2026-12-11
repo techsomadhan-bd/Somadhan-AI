@@ -1,7 +1,8 @@
 import { createIcon } from './icons.js';
 import { t } from '../core/i18n.js';
-import { renderChatView } from './chat.js';
+import { renderChatView, scrollToBottom } from './chat.js';
 import { renderSettingsView } from './settings.js';
+import { dispatchChatStream } from '../core/router.js';
 
 export class AppShell {
   constructor(rootEl) {
@@ -11,6 +12,7 @@ export class AppShell {
     this.theme = localStorage.getItem('smd_theme') || 'dark';
     this.accent = localStorage.getItem('smd_accent') || 'teal';
     this.fontSize = localStorage.getItem('smd_font_size') || '15.5px';
+    this.abortController = null;
 
     this.state = {
       messages: JSON.parse(localStorage.getItem('smd_chat_messages') || '[]'),
@@ -134,7 +136,7 @@ export class AppShell {
         });
         break;
       case 'research':
-        this.renderPlaceholder('🔬 ' + t('navResearch', this.lang), 'ডিপ ওয়েব সার্চ ও রিসার্চ মডিউল প্রস্তুত হচ্ছে...');
+        this.renderPlaceholder('🔬 ' + t('navResearch', this.lang), 'ডিপ ওয়েব সার্চ ও ফ্যাক্ট-চেক মডিউল প্রস্তুত হচ্ছে...');
         break;
       case 'audit':
         this.renderPlaceholder('🛡️ ' + t('navAudit', this.lang), 'ওয়েবসাইট অডিট ও সিকিউরিটি চেকার মডিউল প্রস্তুত হচ্ছে...');
@@ -158,8 +160,7 @@ export class AppShell {
         this.handleUserMessage(payload);
       },
       onStopGeneration: () => {
-        this.state.isGenerating = false;
-        this.renderChat();
+        this.stopGeneration();
       },
       onRegenerate: (idx) => {
         this.handleRegenerate(idx);
@@ -180,7 +181,9 @@ export class AppShell {
     card.querySelector('#back-to-chat').onclick = () => this.switchTab('chat');
   }
 
-  handleUserMessage({ content, attachment }) {
+  async handleUserMessage({ content, attachment }) {
+    if (this.state.isGenerating) return;
+
     const userMsg = {
       role: 'user',
       content,
@@ -191,23 +194,74 @@ export class AppShell {
     this.state.messages.push(userMsg);
     this.saveMessages();
     this.state.isGenerating = true;
+    this.abortController = new AbortController();
+
     this.renderChat();
 
-    setTimeout(() => {
-      if (!this.state.isGenerating) return;
+    let accumulatedText = '';
+    let chosenModel = 'AI';
+    const msgContainer = document.getElementById('chat-messages-container');
+    const streamingBubble = document.getElementById('streaming-bubble');
 
-      const aiMsg = {
+    try {
+      await dispatchChatStream({
+        messages: this.state.messages,
+        tone: this.state.selectedTone,
+        signal: this.abortController.signal,
+        onModelSelected: (modelName) => {
+          chosenModel = modelName;
+          if (streamingBubble) {
+            streamingBubble.querySelector('.message-meta span').textContent = `🤖 ${modelName}`;
+          }
+        },
+        onChunk: (chunk) => {
+          accumulatedText += chunk;
+          if (streamingBubble) {
+            const wave = streamingBubble.querySelector('.typing-wave');
+            if (wave) wave.remove();
+
+            let body = streamingBubble.querySelector('.message-body');
+            if (!body) {
+              body = document.createElement('div');
+              body.className = 'message-body';
+              streamingBubble.appendChild(body);
+            }
+            body.textContent = accumulatedText;
+            scrollToBottom(msgContainer, false);
+          }
+        }
+      });
+
+      this.state.messages.push({
         role: 'assistant',
-        model: 'Gemini / Groq Fast',
-        content: `আপনার মেসেজ পেয়েছি: "${content}"\n\n\`\`\`javascript\n// Somadhan-AI প্রস্তুত!\nconsole.log("সফলভাবে রেসপন্স সম্পন্ন হয়েছে");\n\`\`\`\n\nঅন্য কোনো তথ্য প্রয়োজন হলে জানান!`,
+        model: chosenModel,
+        content: accumulatedText || 'কোনো রেসপন্স আসেনি।',
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      };
+      });
+    } catch (err) {
+      if (!this.abortController.signal.aborted) {
+        this.state.messages.push({
+          role: 'assistant',
+          model: 'System Alert',
+          content: `⚠️ ত্রুটি: ${err.message}`,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        });
+      }
+    } finally {
+      this.state.isGenerating = false;
+      this.abortController = null;
+      this.saveMessages();
+      this.renderChat();
+    }
+  }
 
-      this.state.messages.push(aiMsg);
+  stopGeneration() {
+    if (this.abortController) {
+      this.abortController.abort();
       this.state.isGenerating = false;
       this.saveMessages();
       this.renderChat();
-    }, 900);
+    }
   }
 
   handleRegenerate(index) {
