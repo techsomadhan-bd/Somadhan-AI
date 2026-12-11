@@ -297,7 +297,7 @@ function createComposer({ isGenerating, lang, onSendMessage, onStopGeneration })
 function toggleVoiceRecognition(inputEl, micBtn) {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRec) {
-    alert('এই ডিভাইসে ভয়েস টাইপিং সাপোর্ট করে না। Chrome বা সমর্থিত ব্রাউজার ব্যবহার করুন।');
+    alert('এই ব্রাউজারে ভয়েস টাইপিং সাপোর্ট নেই।');
     return;
   }
 
