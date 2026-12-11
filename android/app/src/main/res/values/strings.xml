@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Somadhan-AI</string>
+    <string name="title_activity_main">Somadhan-AI</string>
+    <string name="package_name">com.techsomadhan.somadhanai</string>
+    <string name="custom_url_scheme">com.techsomadhan.somadhanai</string>
+</resources>
