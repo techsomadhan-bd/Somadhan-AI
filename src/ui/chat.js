@@ -9,10 +9,12 @@ export function renderChatView(container, options = {}) {
     messages = [],
     isGenerating = false,
     selectedTone = 'toneNormal',
+    selectedModel = 'auto',
     onSendMessage = () => {},
     onStopGeneration = () => {},
     onRegenerate = () => {},
     onToneChange = () => {},
+    onModelChange = () => {},
     lang = 'bn'
   } = options;
 
@@ -21,24 +23,44 @@ export function renderChatView(container, options = {}) {
   const controlsBar = document.createElement('div');
   controlsBar.className = 'chat-controls';
 
+  const modelSelect = document.createElement('select');
+  modelSelect.className = 'select';
+  const models = [
+    { id: 'auto', label: '🤖 Auto Router (Best)' },
+    { id: 'groq:llama-3.3-70b-versatile', label: '⚡ Groq Llama-3.3 70B' },
+    { id: 'groq:deepseek-r1-distill-llama-70b', label: '🧠 Groq DeepSeek-R1 70B' },
+    { id: 'groq:llama-3.1-8b-instant', label: '🚀 Groq Llama-3.1 8B' },
+    { id: 'gemini:gemini-2.0-flash', label: '✨ Gemini 2.0 Flash' },
+    { id: 'openrouter:nousresearch/hermes-3-llama-3.1-405b:free', label: '🔓 OpenRouter Hermes-3 (Direct)' }
+  ];
+  models.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.label;
+    if (m.id === selectedModel) opt.selected = true;
+    modelSelect.appendChild(opt);
+  });
+  modelSelect.onchange = e => onModelChange(e.target.value);
+  controlsBar.appendChild(modelSelect);
+
   const toneSelect = document.createElement('select');
   toneSelect.className = 'select';
-  toneSelect.setAttribute('aria-label', 'Tone');
   const tones = [
-    { id: 'toneNormal', label: t('toneNormal', lang) },
-    { id: 'toneConcise', label: t('toneConcise', lang) },
-    { id: 'toneDetailed', label: t('toneDetailed', lang) },
-    { id: 'toneTeacher', label: t('toneTeacher', lang) },
-    { id: 'toneCoder', label: t('toneCoder', lang) }
+    { id: 'toneNormal', label: `🎯 ${t('toneNormal', lang)}` },
+    { id: 'toneDirect', label: '⚡ সরাসরি (No-Lecture)' },
+    { id: 'toneConcise', label: `✂️ ${t('toneConcise', lang)}` },
+    { id: 'toneDetailed', label: `📚 ${t('toneDetailed', lang)}` },
+    { id: 'toneTeacher', label: `👨‍🏫 ${t('toneTeacher', lang)}` },
+    { id: 'toneCoder', label: `💻 ${t('toneCoder', lang)}` }
   ];
   tones.forEach(tone => {
     const opt = document.createElement('option');
     opt.value = tone.id;
-    opt.textContent = `🎯 ${tone.label}`;
+    opt.textContent = tone.label;
     if (tone.id === selectedTone) opt.selected = true;
     toneSelect.appendChild(opt);
   });
-  toneSelect.onchange = (e) => onToneChange(e.target.value);
+  toneSelect.onchange = e => onToneChange(e.target.value);
   controlsBar.appendChild(toneSelect);
 
   container.appendChild(controlsBar);
@@ -52,31 +74,17 @@ export function renderChatView(container, options = {}) {
     emptyState.className = 'vault-card';
     emptyState.style.margin = 'auto';
     emptyState.style.textAlign = 'center';
-    emptyState.innerHTML = `
-      <div style="font-size: 2.2rem; margin-bottom: 8px;">✨</div>
-      <h3 style="margin: 0; font-weight: 800;">${t('emptyChatTitle', lang)}</h3>
-      <p class="muted-text" style="margin: 6px 0 12px;">${t('emptyChatDesc', lang)}</p>
-    `;
+    emptyState.innerHTML = `<div style="font-size:2rem;">✨</div><h3 style="margin:6px 0;">${t('emptyChatTitle', lang)}</h3><p class="muted-text">${t('emptyChatDesc', lang)}</p>`;
     messageArea.appendChild(emptyState);
   } else {
-    messages.forEach((msg, idx) => {
-      const bubble = createMessageBubble(msg, idx, lang, onRegenerate);
-      messageArea.appendChild(bubble);
-    });
+    messages.forEach((msg, idx) => messageArea.appendChild(createMessageBubble(msg, idx, lang, onRegenerate)));
   }
 
   if (isGenerating) {
     const typingBubble = document.createElement('div');
     typingBubble.className = 'message-bubble assistant';
     typingBubble.id = 'streaming-bubble';
-    typingBubble.innerHTML = `
-      <div class="message-meta">
-        <span>🤖 Somadhan-AI</span>
-      </div>
-      <div class="typing-wave">
-        <span></span><span></span><span></span>
-      </div>
-    `;
+    typingBubble.innerHTML = `<div class="message-meta"><span>🤖 Somadhan-AI</span></div><div class="typing-wave"><span></span><span></span><span></span></div>`;
     messageArea.appendChild(typingBubble);
   }
 
@@ -88,32 +96,18 @@ export function renderChatView(container, options = {}) {
   messageArea.appendChild(scrollFab);
 
   messageArea.onscroll = () => {
-    const threshold = 120;
-    const isNearBottom = messageArea.scrollHeight - messageArea.scrollTop - messageArea.clientHeight <= threshold;
-    scrollFab.style.display = isNearBottom ? 'none' : 'inline-flex';
+    const nearBottom = messageArea.scrollHeight - messageArea.scrollTop - messageArea.clientHeight <= 120;
+    scrollFab.style.display = nearBottom ? 'none' : 'inline-flex';
   };
 
   container.appendChild(messageArea);
-
-  const composer = createComposer({
-    isGenerating,
-    lang,
-    onSendMessage,
-    onStopGeneration
-  });
-  container.appendChild(composer);
-
+  container.appendChild(createComposer({ isGenerating, lang, onSendMessage, onStopGeneration }));
   scrollToBottom(messageArea, false);
 }
 
 export function scrollToBottom(el, smooth = true) {
   if (!el) return;
-  requestAnimationFrame(() => {
-    el.scrollTo({
-      top: el.scrollHeight,
-      behavior: smooth ? 'smooth' : 'auto'
-    });
-  });
+  requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }));
 }
 
 function createMessageBubble(msg, index, lang, onRegenerate) {
@@ -122,24 +116,20 @@ function createMessageBubble(msg, index, lang, onRegenerate) {
 
   const meta = document.createElement('div');
   meta.className = 'message-meta';
-  meta.innerHTML = `
-    <strong>${msg.role === 'user' ? '👤 আপনি' : '🤖 ' + (msg.model || 'Somadhan-AI')}</strong>
-    <span>${msg.time || ''}</span>
-  `;
+  meta.innerHTML = `<strong>${msg.role === 'user' ? '👤 আপনি' : '🤖 ' + (msg.model || 'Somadhan-AI')}</strong><span>${msg.time || ''}</span>`;
   bubble.appendChild(meta);
 
   if (msg.attachment) {
     const attachDiv = document.createElement('div');
     attachDiv.style.marginBottom = '6px';
-    if (msg.attachment.type && msg.attachment.type.startsWith('image/')) {
+    if (msg.attachment.type?.startsWith('image/') && msg.attachment.dataUrl) {
       const img = document.createElement('img');
       img.src = msg.attachment.dataUrl;
       img.style.maxWidth = '200px';
       img.style.borderRadius = '8px';
-      img.alt = 'Attachment';
       attachDiv.appendChild(img);
     } else {
-      attachDiv.innerHTML = `<span class="badge">📎 ${escapeHtml(msg.attachment.name || 'ফাইল')}</span>`;
+      attachDiv.innerHTML = `<span class="badge">📎 ${escapeHtml(msg.attachment.name || 'File')}</span>`;
     }
     bubble.appendChild(attachDiv);
   }
@@ -147,6 +137,20 @@ function createMessageBubble(msg, index, lang, onRegenerate) {
   const body = document.createElement('div');
   body.className = 'message-body';
   body.innerHTML = formatMarkdown(msg.content);
+
+  body.querySelectorAll('pre').forEach(pre => {
+    const cBtn = document.createElement('button');
+    cBtn.className = 'btn btn-sm';
+    cBtn.textContent = `📋 ${t('copyCodeBtn', lang)}`;
+    cBtn.style.marginTop = '6px';
+    cBtn.onclick = async () => {
+      await navigator.clipboard.writeText(pre.querySelector('code')?.textContent || pre.textContent);
+      cBtn.textContent = `✅ ${t('copiedBtn', lang)}`;
+      setTimeout(() => (cBtn.textContent = `📋 ${t('copyCodeBtn', lang)}`), 1800);
+    };
+    pre.after(cBtn);
+  });
+
   bubble.appendChild(body);
 
   const actions = document.createElement('div');
@@ -156,13 +160,9 @@ function createMessageBubble(msg, index, lang, onRegenerate) {
   copyBtn.className = 'btn btn-sm';
   copyBtn.textContent = `📋 ${t('copyMsgBtn', lang)}`;
   copyBtn.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(msg.content);
-      copyBtn.textContent = `✅ ${t('copiedBtn', lang)}`;
-      setTimeout(() => (copyBtn.textContent = `📋 ${t('copyMsgBtn', lang)}`), 2000);
-    } catch {
-      // ignore
-    }
+    await navigator.clipboard.writeText(msg.content);
+    copyBtn.textContent = `✅ ${t('copiedBtn', lang)}`;
+    setTimeout(() => (copyBtn.textContent = `📋 ${t('copyMsgBtn', lang)}`), 2000);
   };
   actions.appendChild(copyBtn);
 
@@ -187,12 +187,10 @@ function createMessageBubble(msg, index, lang, onRegenerate) {
 function createComposer({ isGenerating, lang, onSendMessage, onStopGeneration }) {
   const composer = document.createElement('div');
   composer.className = 'composer';
-
   let currentAttachment = null;
 
   const metaBar = document.createElement('div');
   metaBar.className = 'composer-meta-bar';
-  metaBar.id = 'attachment-indicator';
   composer.appendChild(metaBar);
 
   const row = document.createElement('div');
@@ -201,31 +199,29 @@ function createComposer({ isGenerating, lang, onSendMessage, onStopGeneration })
   const fileInput = document.createElement('input');
   fileInput.type = 'file';
   fileInput.style.display = 'none';
-  fileInput.onchange = (e) => {
+  fileInput.onchange = e => {
     const file = e.target.files[0];
     if (!file) return;
+    const isText = file.type.startsWith('text/') || /\.(txt|md|js|ts|py|json|css|html|csv)$/i.test(file.name);
     const reader = new FileReader();
-    reader.onload = (event) => {
-      currentAttachment = {
-        name: file.name,
-        type: file.type,
-        dataUrl: event.target.result
-      };
+    reader.onload = ev => {
+      currentAttachment = isText
+        ? { name: file.name, type: 'text/plain', textContent: ev.target.result }
+        : { name: file.name, type: file.type, dataUrl: ev.target.result };
       metaBar.innerHTML = `<span class="badge ok">📎 ${escapeHtml(file.name)}</span> <button class="btn btn-sm" id="del-attach">✕</button>`;
-      document.getElementById('del-attach').onclick = () => {
+      metaBar.querySelector('#del-attach').onclick = () => {
         currentAttachment = null;
         fileInput.value = '';
         metaBar.innerHTML = '';
       };
     };
-    reader.readAsDataURL(file);
+    isText ? reader.readAsText(file) : reader.readAsDataURL(file);
   };
   row.appendChild(fileInput);
 
   const attachBtn = document.createElement('button');
   attachBtn.className = 'btn';
   attachBtn.type = 'button';
-  attachBtn.title = t('attachFile', lang);
   attachBtn.appendChild(createIcon('attach', 18));
   attachBtn.onclick = () => fileInput.click();
   row.appendChild(attachBtn);
@@ -233,39 +229,27 @@ function createComposer({ isGenerating, lang, onSendMessage, onStopGeneration })
   const micBtn = document.createElement('button');
   micBtn.className = 'btn';
   micBtn.type = 'button';
-  micBtn.title = t('voiceInput', lang);
   micBtn.appendChild(createIcon('mic', 18));
+  row.appendChild(micBtn);
 
   const textarea = document.createElement('textarea');
   textarea.className = 'textarea';
   textarea.rows = 1;
   textarea.placeholder = t('composerPlaceholder', lang);
-
-  textarea.onkeydown = (e) => {
+  textarea.onkeydown = e => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       triggerSend();
     }
   };
-
-  micBtn.onclick = () => {
-    toggleVoiceRecognition(textarea, micBtn);
-  };
-  row.appendChild(micBtn);
-
+  micBtn.onclick = () => toggleVoice(textarea, micBtn);
   row.appendChild(textarea);
 
   const submitBtn = document.createElement('button');
   submitBtn.className = `btn ${isGenerating ? 'btn-danger' : 'btn-primary'}`;
   submitBtn.type = 'button';
   submitBtn.appendChild(createIcon(isGenerating ? 'stop' : 'send', 18));
-  submitBtn.onclick = () => {
-    if (isGenerating) {
-      onStopGeneration();
-    } else {
-      triggerSend();
-    }
-  };
+  submitBtn.onclick = () => (isGenerating ? onStopGeneration() : triggerSend());
   row.appendChild(submitBtn);
 
   composer.appendChild(row);
@@ -273,95 +257,51 @@ function createComposer({ isGenerating, lang, onSendMessage, onStopGeneration })
   function triggerSend() {
     const text = textarea.value.trim();
     if (!text && !currentAttachment) return;
-
     if (/AIzaSy[A-Za-z0-9_-]{33}|gsk_[A-Za-z0-9]{48}/.test(text)) {
       alert(t('secretGuardWarning', lang));
       return;
     }
-
-    onSendMessage({
-      content: text,
-      attachment: currentAttachment
-    });
-
+    onSendMessage({ content: text, attachment: currentAttachment });
     textarea.value = '';
     currentAttachment = null;
     fileInput.value = '';
     metaBar.innerHTML = '';
-    textarea.style.height = 'auto';
   }
 
   return composer;
 }
 
-function toggleVoiceRecognition(inputEl, micBtn) {
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) {
-    alert('এই ব্রাউজারে ভয়েস টাইপিং সাপোর্ট নেই।');
-    return;
-  }
-
-  if (isRecognizing && speechRecognizer) {
-    speechRecognizer.stop();
-    return;
-  }
-
-  speechRecognizer = new SpeechRec();
-  speechRecognizer.continuous = false;
-  speechRecognizer.interimResults = false;
+function toggleVoice(inputEl, micBtn) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return alert('ভয়েস টাইপিং এই ব্রাউজারে সাপোর্ট করে না।');
+  if (isRecognizing && speechRecognizer) return speechRecognizer.stop();
+  speechRecognizer = new SR();
   speechRecognizer.lang = 'bn-BD';
-
-  speechRecognizer.onstart = () => {
-    isRecognizing = true;
-    micBtn.style.color = 'var(--status-danger)';
-    micBtn.style.borderColor = 'var(--status-danger)';
-  };
-
-  speechRecognizer.onresult = (event) => {
-    const transcript = event.results[0][0].transcript;
-    inputEl.value = inputEl.value ? `${inputEl.value} ${transcript}` : transcript;
-  };
-
-  speechRecognizer.onerror = () => {
-    isRecognizing = false;
-    micBtn.style.color = '';
-    micBtn.style.borderColor = '';
-  };
-
-  speechRecognizer.onend = () => {
-    isRecognizing = false;
-    micBtn.style.color = '';
-    micBtn.style.borderColor = '';
-  };
-
+  speechRecognizer.onstart = () => { isRecognizing = true; micBtn.style.color = 'var(--status-danger)'; };
+  speechRecognizer.onresult = e => { inputEl.value += (inputEl.value ? ' ' : '') + e.results[0][0].transcript; };
+  speechRecognizer.onend = () => { isRecognizing = false; micBtn.style.color = ''; };
   speechRecognizer.start();
 }
 
 function speakText(text) {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'bn-BD';
-  window.speechSynthesis.speak(utterance);
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'bn-BD';
+  window.speechSynthesis.speak(u);
 }
 
 function formatMarkdown(raw) {
   if (!raw) return '';
   let safe = escapeHtml(raw);
-
-  safe = safe.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    return `<pre><code>${code}</code></pre>`;
-  });
-
+  safe = safe.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, _l, code) => `<pre><code>${code}</code></pre>`);
   safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
   safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  safe = safe.replace(/\n/g, '<br/>');
-
-  return safe;
+  return safe.replace(/\n/g, '<br/>');
 }
 
 function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
 }
