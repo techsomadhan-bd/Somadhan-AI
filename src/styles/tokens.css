@@ -1,61 +1,85 @@
 :root {
-  /* Brand & Semantic Colors (WCAG 2.2 AA contrast) */
-  --bg-primary: #f8fafc;
+  --bg-primary: #f1f5f9;
   --bg-surface: #ffffff;
-  --bg-elevated: #f1f5f9;
+  --bg-elevated: #f8fafc;
+  --bg-glass: rgba(255, 255, 255, 0.85);
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --border-subtle: #cbd5e1;
+  --border-subtle: #e2e8f0;
 
-  --accent-primary: #0f766e;
-  --accent-primary-hover: #115e59;
+  --accent-primary: #0d9488;
+  --accent-secondary: #0284c7;
+  --accent-primary-hover: #0f766e;
+  --accent-soft: rgba(13, 148, 136, 0.12);
   --accent-contrast: #ffffff;
 
   --status-success: #15803d;
   --status-warning: #b45309;
-  --status-danger: #b91c1c;
+  --status-danger: #dc2626;
 
-  /* Typography (Bangla + English safe stack) */
   --font-sans: "Noto Sans Bengali", "Hind Siliguri", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --text-sm: 0.875rem;
-  --text-base: 1rem;
+  --text-sm: 0.85rem;
+  --text-base: 0.96rem;
   --text-lg: 1.125rem;
   --leading-bangla: 1.65;
 
-  /* Spacing & Radius */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
-  --space-6: 1.5rem;
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.9rem;
+  --radius-lg: 1.25rem;
+  --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.06);
 
-  /* Accessibility & Touch Targets */
   --touch-min: 44px;
   --focus-ring: 2px solid #0284c7;
   --focus-offset: 2px;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg-primary: #0b1120;
-    --bg-surface: #111827;
+  :root:not([data-theme="light"]) {
+    --bg-primary: #060b16;
+    --bg-surface: #0f172a;
     --bg-elevated: #1e293b;
+    --bg-glass: rgba(15, 23, 42, 0.88);
     --text-primary: #f8fafc;
-    --text-secondary: #cbd5e1;
+    --text-secondary: #94a3b8;
     --border-subtle: #334155;
 
     --accent-primary: #14b8a6;
+    --accent-secondary: #38bdf8;
     --accent-primary-hover: #2dd4bf;
+    --accent-soft: rgba(20, 184, 166, 0.16);
     --accent-contrast: #042f2e;
 
     --status-success: #4ade80;
     --status-warning: #fbbf24;
     --status-danger: #f87171;
+    --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.35);
   }
+}
+
+:root[data-theme="dark"] {
+  --bg-primary: #060b16;
+  --bg-surface: #0f172a;
+  --bg-elevated: #1e293b;
+  --bg-glass: rgba(15, 23, 42, 0.88);
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --border-subtle: #334155;
+
+  --accent-primary: #14b8a6;
+  --accent-secondary: #38bdf8;
+  --accent-primary-hover: #2dd4bf;
+  --accent-soft: rgba(20, 184, 166, 0.16);
+  --accent-contrast: #042f2e;
+
+  --status-success: #4ade80;
+  --status-warning: #fbbf24;
+  --status-danger: #f87171;
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 :focus-visible {

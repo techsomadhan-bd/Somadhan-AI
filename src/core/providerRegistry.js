@@ -18,7 +18,7 @@ export const PROVIDER_REGISTRY = Object.freeze({
   },
   groq: {
     id: 'groq',
-    name: 'Groq',
+    name: 'Groq (Ultra-Fast)',
     tier: 1,
     adapter: 'openai_compat',
     baseUrl: 'https://api.groq.com/openai/v1',
@@ -95,7 +95,19 @@ export const SEARCH_PROVIDER_REGISTRY = Object.freeze({
 });
 
 export function getProviderSpec(providerId) {
-  return PROVIDER_REGISTRY[providerId] || SEARCH_PROVIDER_REGISTRY[providerId] || null;
+  if (PROVIDER_REGISTRY[providerId]) return PROVIDER_REGISTRY[providerId];
+  if (SEARCH_PROVIDER_REGISTRY[providerId]) return SEARCH_PROVIDER_REGISTRY[providerId];
+  if (String(providerId || '').startsWith('custom')) {
+    return {
+      id: providerId,
+      name: 'Custom OpenAI-Compatible',
+      adapter: 'openai_compat',
+      defaultModel: 'gpt-4o-mini',
+      isLocal: false,
+      isCustom: true,
+    };
+  }
+  return null;
 }
 
 export function listBuiltinProviders() {

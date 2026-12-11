@@ -23,6 +23,23 @@ export function normalizeProviderError({
   const retryAfterSec = parseRetryAfter(headers);
 
   if (networkError) {
+    const msg = String(networkError.message || '');
+    if (msg.startsWith('SLOT_NOT_FOUND') || msg.startsWith('VAULT_LOCKED')) {
+      return {
+        type: 'auth',
+        httpStatus: 0,
+        retryable: false,
+        safeMessage: `[${providerId}] Key not saved or vault locked. Paste and save your key in Settings first.`,
+      };
+    }
+    if (msg.startsWith('KEY_HOST_MISMATCH')) {
+      return {
+        type: 'auth',
+        httpStatus: 0,
+        retryable: false,
+        safeMessage: `[${providerId}] Security check blocked key for mismatched host.`,
+      };
+    }
     if (networkError.name === 'AbortError') {
       return {
         type: 'network',
@@ -35,7 +52,7 @@ export function normalizeProviderError({
       type: 'network',
       httpStatus: 0,
       retryable: true,
-      safeMessage: `[${providerId}] Network connection failed: ${redactSecrets(networkError.message || 'Offline', secretValues)}`,
+      safeMessage: `[${providerId}] Network connection failed: ${redactSecrets(msg || 'Offline', secretValues)}`,
     };
   }
 
@@ -53,7 +70,7 @@ export function normalizeProviderError({
       type: 'quota_rpd',
       httpStatus: 402,
       retryable: true,
-      safeMessage: `[${providerId}] Billing/credit balance issue (HTTP 402). Check account balance or switch provider.`,
+      safeMessage: `[${providerId}] Credit balance issue (HTTP 402). Check account or switch provider.`,
     };
   }
 
@@ -61,9 +78,7 @@ export function normalizeProviderError({
     const isDaily =
       lower.includes('per day') ||
       lower.includes('rpd') ||
-      lower.includes('daily') ||
-      lower.includes('quota exceeded for metric: generativelanguage.googleapis.com/generate_requests_per_model_per_day');
-
+      lower.includes('daily');
     return {
       type: isDaily ? 'quota_rpd' : 'quota_rpm',
       httpStatus: 429,
