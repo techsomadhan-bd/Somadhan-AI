@@ -1,0 +1,9 @@
+{
+  "name": "Somadhan-AI",
+  "short_name": "Somadhan-AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050814",
+  "theme_color": "#0d9488",
+  "description": "100% Free BYOK AI Chatbot, Research & Website Audit Assistant"
+}
