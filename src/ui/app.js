@@ -2,6 +2,7 @@ import { createIcon } from './icons.js';
 import { t } from '../core/i18n.js';
 import { renderChatView, scrollToBottom } from './chat.js';
 import { renderSettingsView } from './settings.js';
+import { renderResearchView } from './research.js';
 import { dispatchChatStream } from '../core/router.js';
 
 export class AppShell {
@@ -129,14 +130,14 @@ export class AppShell {
       case 'chat':
         this.renderChat();
         break;
+      case 'research':
+        renderResearchView(this.viewContainer, { lang: this.lang });
+        break;
       case 'settings':
         renderSettingsView(this.viewContainer, {
           lang: this.lang,
           onPreferencesChanged: () => this.applyPreferences()
         });
-        break;
-      case 'research':
-        this.renderPlaceholder('🔬 ' + t('navResearch', this.lang), 'ডিপ ওয়েব সার্চ ও ফ্যাক্ট-চেক মডিউল প্রস্তুত হচ্ছে...');
         break;
       case 'audit':
         this.renderPlaceholder('🛡️ ' + t('navAudit', this.lang), 'ওয়েবসাইট অডিট ও সিকিউরিটি চেকার মডিউল প্রস্তুত হচ্ছে...');
