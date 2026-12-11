@@ -174,7 +174,7 @@ html, body {
   gap: var(--space-2);
 }
 
-.message-body pre, .message-body table {
+.message-body pre, .message-body table, .printable-report pre, .printable-report table {
   overflow-x: auto;
   max-width: 100%;
   background: var(--bg-elevated);
@@ -212,7 +212,7 @@ html, body {
 
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-surface);
 }
@@ -258,5 +258,25 @@ html, body {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* D-012 & R9: Bangla-safe native print-to-PDF styling */
+@media print {
+  .top-bar, .bottom-nav, .composer, .chat-controls, .no-print {
+    display: none !important;
+  }
+  html, body, .app-shell, .main-area {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    font-family: "Noto Sans Bengali", "Kalpurush", "Hind Siliguri", system-ui, sans-serif !important;
+    line-height: 1.7 !important;
+  }
+  a::after {
+    content: " (" attr(href) ")";
+    font-size: 0.8em;
   }
 }

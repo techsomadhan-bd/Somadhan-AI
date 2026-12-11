@@ -1,7 +1,9 @@
 import { createGeminiAdapter } from './adapters/gemini.js';
 import { createOpenAiCompatAdapter } from './adapters/openaiCompat.js';
+import { createExaSearchAdapter, createTavilySearchAdapter } from './adapters/search.js';
 import { t } from './core/i18n.js';
-import { getProviderSpec, listBuiltinProviders } from './core/providerRegistry.js';
+import { getProviderSpec, listBuiltinProviders, listSearchProviders } from './core/providerRegistry.js';
+import { runResearchPipeline } from './core/researchPipeline.js';
 import { createSanitizer } from './core/sanitizer.js';
 import { scanForSecrets } from './core/secretGuard.js';
 import {
@@ -25,7 +27,7 @@ const { renderSafeMarkdown } = createSanitizer(window);
 
 const state = {
   lang: 'bn',
-  tab: 'chat', // 'chat' | 'settings' | 'history'
+  tab: 'chat', // 'chat' | 'research' | 'history' | 'settings'
   hasVault: false,
   unlocked: false,
   chats: [],
@@ -33,17 +35,24 @@ const state = {
   selectedSlotId: '',
   selectedModelId: '',
   modelsByProvider: {},
+  workerUrl: '',
   streaming: false,
   abortController: null,
-  statusMsg: '',
+  researchRunning: false,
+  researchAbort: null,
+  researchProgress: null,
+  researchResult: null,
   isOffline: !navigator.onLine,
 };
 
 function makeAdapter(providerId) {
-  if (providerId === 'gemini') {
-    return createGeminiAdapter({ transport });
-  }
+  if (providerId === 'gemini') return createGeminiAdapter({ transport });
   return createOpenAiCompatAdapter({ providerId, transport });
+}
+
+function makeSearchAdapter(searchId) {
+  if (searchId === 'exa') return createExaSearchAdapter({ transport });
+  return createTavilySearchAdapter({ transport });
 }
 
 function getActiveChat() {
@@ -84,6 +93,11 @@ async function init() {
     state.modelsByProvider = savedModels;
   }
 
+  const savedWorker = await getMeta('worker_url_v1');
+  if (typeof savedWorker === 'string') {
+    state.workerUrl = savedWorker;
+  }
+
   state.hasVault = await vault.hasVault();
   state.unlocked = vault.isUnlocked();
   await refreshChats();
@@ -98,6 +112,23 @@ async function init() {
   });
 
   render();
+}
+
+function getAvailableModels(providerId) {
+  const synced = state.modelsByProvider[providerId];
+  if (Array.isArray(synced) && synced.length > 0) return synced;
+  const spec = getProviderSpec(providerId);
+  return spec ? [{ id: spec.defaultModel, name: spec.defaultModel }] : [];
+}
+
+function getAiSlots() {
+  const aiIds = new Set(listBuiltinProviders().map((p) => p.id));
+  return vault.listKeySlots().filter((s) => aiIds.has(s.providerId));
+}
+
+function getSearchSlots() {
+  const searchIds = new Set(listSearchProviders().map((p) => p.id));
+  return vault.listKeySlots().filter((s) => searchIds.has(s.providerId));
 }
 
 function renderHeader(root) {
@@ -182,17 +213,14 @@ function renderVaultGate(main) {
       return;
     }
     try {
-      if (state.hasVault) {
-        await vault.unlock(pass);
-      } else {
+      if (state.hasVault) await vault.unlock(pass);
+      else {
         await vault.createVault(pass);
         state.hasVault = true;
       }
       state.unlocked = true;
-      const slots = vault.listKeySlots();
-      if (slots.length > 0 && !state.selectedSlotId) {
-        state.selectedSlotId = slots[0].slotId;
-      }
+      const slots = getAiSlots();
+      if (slots.length > 0 && !state.selectedSlotId) state.selectedSlotId = slots[0].slotId;
       render();
     } catch {
       errEl.textContent = t(state.lang, 'wrongPassphrase');
@@ -204,15 +232,8 @@ function renderVaultGate(main) {
   main.appendChild(card);
 }
 
-function getAvailableModels(providerId) {
-  const synced = state.modelsByProvider[providerId];
-  if (Array.isArray(synced) && synced.length > 0) return synced;
-  const spec = getProviderSpec(providerId);
-  return spec ? [{ id: spec.defaultModel, name: spec.defaultModel }] : [];
-}
-
 function renderChatTab(shell) {
-  const slots = vault.listKeySlots();
+  const slots = getAiSlots();
   if (slots.length > 0 && !slots.some((s) => s.slotId === state.selectedSlotId)) {
     state.selectedSlotId = slots[0].slotId;
   }
@@ -267,9 +288,7 @@ function renderChatTab(shell) {
   const privacyBadge = document.createElement('span');
   privacyBadge.className = 'muted-text';
   const spec = activeSlot ? getProviderSpec(activeSlot.providerId) : null;
-  privacyBadge.textContent = spec?.isLocal
-    ? t(state.lang, 'privacyPrivate')
-    : t(state.lang, 'privacyNormal');
+  privacyBadge.textContent = spec?.isLocal ? t(state.lang, 'privacyPrivate') : t(state.lang, 'privacyNormal');
 
   controls.append(slotSelect, modelSelect, privacyBadge);
   shell.appendChild(controls);
@@ -307,9 +326,7 @@ function renderChatTab(shell) {
       const meta = document.createElement('div');
       meta.className = 'message-meta';
       const who = document.createElement('span');
-      who.textContent = msg.role === 'user'
-        ? 'You'
-        : `${msg.provider || 'AI'} · ${msg.model || ''}`;
+      who.textContent = msg.role === 'user' ? 'You' : `${msg.provider || 'AI'} · ${msg.model || ''}`;
       meta.appendChild(who);
 
       const body = document.createElement('div');
@@ -346,7 +363,6 @@ function renderChatTab(shell) {
 
   const composer = document.createElement('form');
   composer.className = 'composer';
-
   const warnBox = document.createElement('div');
   warnBox.className = 'error-text';
 
@@ -363,16 +379,13 @@ function renderChatTab(shell) {
   sendBtn.className = state.streaming ? 'btn btn-danger' : 'btn btn-primary';
   sendBtn.textContent = state.streaming ? t(state.lang, 'stopBtn') : t(state.lang, 'sendBtn');
   if (state.streaming) {
-    sendBtn.onclick = () => {
-      state.abortController?.abort();
-    };
+    sendBtn.onclick = () => state.abortController?.abort();
   }
 
   composer.onsubmit = async (e) => {
     e.preventDefault();
     if (state.streaming) return;
     warnBox.textContent = '';
-
     const text = textarea.value.trim();
     if (!text) return;
     if (!activeSlot) {
@@ -388,9 +401,7 @@ function renderChatTab(shell) {
 
     textarea.value = '';
     const chat = getActiveChat();
-    if (chat.messages.length === 0) {
-      chat.title = text.slice(0, 40);
-    }
+    if (chat.messages.length === 0) chat.title = text.slice(0, 40);
     chat.messages.push({ role: 'user', content: text, timestamp: Date.now() });
     const assistantMsg = {
       role: 'assistant',
@@ -413,9 +424,7 @@ function renderChatTab(shell) {
         assistantMsg.content = accumulated;
         const bubbles = shell.querySelectorAll('.message-bubble.assistant .message-body');
         const lastBubble = bubbles[bubbles.length - 1];
-        if (lastBubble) {
-          lastBubble.innerHTML = renderSafeMarkdown(accumulated);
-        }
+        if (lastBubble) lastBubble.innerHTML = renderSafeMarkdown(accumulated);
       },
     });
 
@@ -428,19 +437,14 @@ function renderChatTab(shell) {
         slotId: activeSlot.slotId,
         signal: state.abortController.signal,
       })) {
-        if (ev.type === 'delta') {
-          throttled.push(ev.text);
-        } else if (ev.type === 'error') {
-          throttled.push(`\n\n**Error:** ${ev.error.safeMessage}`);
-        }
+        if (ev.type === 'delta') throttled.push(ev.text);
+        else if (ev.type === 'error') throttled.push(`\n\n**Error:** ${ev.error.safeMessage}`);
       }
       assistantMsg.content = throttled.finish();
     } catch (err) {
-      if (err?.name === 'AbortError') {
-        assistantMsg.content = `${throttled.finish()}\n\n_${t(state.lang, 'stoppedNote')}_`;
-      } else {
-        assistantMsg.content = `${throttled.finish()}\n\n**Error:** Request interrupted.`;
-      }
+      assistantMsg.content = err?.name === 'AbortError'
+        ? `${throttled.finish()}\n\n_${t(state.lang, 'stoppedNote')}_`
+        : `${throttled.finish()}\n\n**Error:** Request interrupted.`;
     } finally {
       state.streaming = false;
       state.abortController = null;
@@ -453,6 +457,185 @@ function renderChatTab(shell) {
   row.append(textarea, sendBtn);
   composer.append(warnBox, row);
   shell.appendChild(composer);
+}
+
+function renderResearchTab(shell) {
+  const main = document.createElement('main');
+  main.className = 'main-area';
+
+  const aiSlots = getAiSlots();
+  const searchSlots = getSearchSlots();
+
+  const card = document.createElement('section');
+  card.className = 'card no-print';
+
+  const h2 = document.createElement('h2');
+  h2.textContent = t(state.lang, 'researchTitle');
+  card.appendChild(h2);
+
+  if (aiSlots.length === 0 || searchSlots.length === 0) {
+    const warn = document.createElement('p');
+    warn.className = 'error-text';
+    warn.textContent = t(state.lang, 'needSearchKeyMsg');
+    const goBtn = document.createElement('button');
+    goBtn.type = 'button';
+    goBtn.className = 'btn btn-primary';
+    goBtn.textContent = t(state.lang, 'goToSettingsBtn');
+    goBtn.onclick = () => {
+      state.tab = 'settings';
+      render();
+    };
+    card.append(warn, goBtn);
+  } else {
+    const form = document.createElement('form');
+    form.className = 'vault-card';
+    form.style.padding = '0';
+    form.style.border = 'none';
+
+    const queryInput = document.createElement('textarea');
+    queryInput.className = 'textarea';
+    queryInput.rows = 2;
+    queryInput.placeholder = t(state.lang, 'researchPlaceholder');
+
+    const aiSel = document.createElement('select');
+    aiSel.className = 'select';
+    for (const s of aiSlots) {
+      const opt = document.createElement('option');
+      opt.value = s.slotId;
+      opt.textContent = `${s.label}`;
+      aiSel.appendChild(opt);
+    }
+
+    const searchSel = document.createElement('select');
+    searchSel.className = 'select';
+    for (const s of searchSlots) {
+      const opt = document.createElement('option');
+      opt.value = s.slotId;
+      opt.textContent = `${s.label}`;
+      searchSel.appendChild(opt);
+    }
+
+    const runBtn = document.createElement('button');
+    runBtn.type = state.researchRunning ? 'button' : 'submit';
+    runBtn.className = state.researchRunning ? 'btn btn-danger' : 'btn btn-primary';
+    runBtn.textContent = state.researchRunning ? t(state.lang, 'stopBtn') : t(state.lang, 'startResearchBtn');
+    if (state.researchRunning) {
+      runBtn.onclick = () => state.researchAbort?.abort();
+    }
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (state.researchRunning) return;
+      const q = queryInput.value.trim();
+      if (!q) return;
+
+      const aiSlot = aiSlots.find((s) => s.slotId === aiSel.value) || aiSlots[0];
+      const sSlot = searchSlots.find((s) => s.slotId === searchSel.value) || searchSlots[0];
+      const aiModels = getAvailableModels(aiSlot.providerId);
+
+      state.researchRunning = true;
+      state.researchAbort = new AbortController();
+      state.researchProgress = { step: 'plan', status: 'running', sourcesCount: 0 };
+      render();
+
+      const pageFetcher = state.workerUrl
+        ? async (url, signal) => {
+            const res = await fetch(`${state.workerUrl.replace(/\/+$/, '')}/v1/fetch`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ url }),
+              signal,
+            });
+            return res.json();
+          }
+        : null;
+
+      const res = await runResearchPipeline({
+        query: q,
+        aiAdapter: makeAdapter(aiSlot.providerId),
+        aiModel: aiModels[0]?.id,
+        aiSlotId: aiSlot.slotId,
+        searchAdapter: makeSearchAdapter(sSlot.providerId),
+        searchSlotId: sSlot.slotId,
+        pageFetcher,
+        signal: state.researchAbort.signal,
+        onProgress: (p) => {
+          state.researchProgress = p;
+          const badge = shell.querySelector('#research-progress-badge');
+          if (badge) {
+            badge.textContent = `Step: ${p.step} | Status: ${p.status} | Sources: ${p.sourcesCount ?? 0}`;
+          }
+        },
+      });
+
+      state.researchRunning = false;
+      state.researchAbort = null;
+      state.researchResult = res;
+      render();
+    };
+
+    form.append(queryInput, aiSel, searchSel, runBtn);
+    card.appendChild(form);
+  }
+
+  if (state.researchProgress) {
+    const pBadge = document.createElement('div');
+    pBadge.id = 'research-progress-badge';
+    pBadge.className = 'muted-text';
+    pBadge.textContent = `Step: ${state.researchProgress.step} | Status: ${state.researchProgress.status} | Sources: ${state.researchProgress.sourcesCount ?? 0}`;
+    card.appendChild(pBadge);
+  }
+
+  main.appendChild(card);
+
+  if (state.researchResult) {
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'row-wrap no-print';
+
+    const printBtn = document.createElement('button');
+    printBtn.type = 'button';
+    printBtn.className = 'btn btn-primary';
+    printBtn.textContent = t(state.lang, 'printPdfBtn');
+    printBtn.onclick = () => window.print();
+
+    const mdBtn = document.createElement('button');
+    mdBtn.type = 'button';
+    mdBtn.className = 'btn';
+    mdBtn.textContent = t(state.lang, 'exportMdBtn');
+    mdBtn.onclick = () => {
+      const blob = new Blob([state.researchResult.reportMarkdown], { type: 'text/markdown' });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = u;
+      a.download = `somadhan-research-${Date.now()}.md`;
+      a.click();
+      URL.revokeObjectURL(u);
+    };
+
+    const txtBtn = document.createElement('button');
+    txtBtn.type = 'button';
+    txtBtn.className = 'btn';
+    txtBtn.textContent = t(state.lang, 'exportTxtBtn');
+    txtBtn.onclick = () => {
+      const blob = new Blob([state.researchResult.reportMarkdown], { type: 'text/plain' });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = u;
+      a.download = `somadhan-research-${Date.now()}.txt`;
+      a.click();
+      URL.revokeObjectURL(u);
+    };
+
+    actionsRow.append(printBtn, mdBtn, txtBtn);
+    main.appendChild(actionsRow);
+
+    const reportCard = document.createElement('article');
+    reportCard.className = 'card printable-report';
+    reportCard.innerHTML = renderSafeMarkdown(state.researchResult.reportMarkdown);
+    main.appendChild(reportCard);
+  }
+
+  shell.appendChild(main);
 }
 
 function renderSettingsTab(shell) {
@@ -484,9 +667,7 @@ function renderSettingsTab(shell) {
     const existing = slots.find((s) => s.providerId === spec.id);
     const info = document.createElement('div');
     info.className = 'muted-text';
-    info.textContent = existing
-      ? `Saved: ${existing.maskedKey} (${spec.allowedHost})`
-      : spec.limitsNote;
+    info.textContent = existing ? `Saved: ${existing.maskedKey} (${spec.allowedHost})` : spec.limitsNote;
 
     const keyInput = document.createElement('input');
     keyInput.type = 'password';
@@ -514,10 +695,8 @@ function renderSettingsTab(shell) {
 
     const msgEl = document.createElement('div');
     msgEl.className = 'muted-text';
-
     const btnRow = document.createElement('div');
     btnRow.className = 'row-wrap';
-
     const slotId = `${spec.id}_slot_1`;
 
     const saveBtn = document.createElement('button');
@@ -553,8 +732,7 @@ function renderSettingsTab(shell) {
       msgEl.className = 'muted-text';
       msgEl.textContent = t(state.lang, 'testingKeyMsg');
       try {
-        const adapter = makeAdapter(spec.id);
-        const res = await adapter.testKey({ slotId });
+        const res = await makeAdapter(spec.id).testKey({ slotId });
         if (res.ok) {
           msgEl.className = 'success-text';
           msgEl.textContent = `${t(state.lang, 'testKeyOkMsg')} ${res.modelsCount}`;
@@ -574,8 +752,7 @@ function renderSettingsTab(shell) {
     syncBtn.textContent = t(state.lang, 'syncModelsBtn');
     syncBtn.onclick = async () => {
       try {
-        const adapter = makeAdapter(spec.id);
-        const models = await adapter.listModels({ slotId });
+        const models = await makeAdapter(spec.id).listModels({ slotId });
         state.modelsByProvider[spec.id] = models;
         await setMeta('synced_models_v1', state.modelsByProvider);
         msgEl.className = 'success-text';
@@ -590,6 +767,81 @@ function renderSettingsTab(shell) {
     card.append(btnRow, msgEl);
     main.appendChild(card);
   }
+
+  // Search Providers & Optional BYO Worker
+  const searchHeading = document.createElement('h2');
+  searchHeading.textContent = t(state.lang, 'searchProvidersTitle');
+  main.appendChild(searchHeading);
+
+  for (const sSpec of listSearchProviders()) {
+    const card = document.createElement('section');
+    card.className = 'card';
+    const top = document.createElement('div');
+    top.className = 'row-wrap';
+    const title = document.createElement('strong');
+    title.textContent = sSpec.name;
+    const link = document.createElement('a');
+    link.href = sSpec.getKeyUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.className = 'btn';
+    link.textContent = t(state.lang, 'getFreeKey');
+    top.append(title, link);
+
+    const existing = slots.find((s) => s.providerId === sSpec.id);
+    const info = document.createElement('div');
+    info.className = 'muted-text';
+    info.textContent = existing ? `Saved: ${existing.maskedKey}` : sSpec.limitsNote;
+
+    const keyInput = document.createElement('input');
+    keyInput.type = 'password';
+    keyInput.className = 'input';
+    keyInput.placeholder = t(state.lang, 'apiKeyPlaceholder');
+
+    const msgEl = document.createElement('div');
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-primary';
+    saveBtn.textContent = t(state.lang, 'saveKeyBtn');
+    saveBtn.onclick = async () => {
+      try {
+        await vault.setKeySlot({
+          slotId: `${sSpec.id}_slot_1`,
+          providerId: sSpec.id,
+          label: sSpec.name,
+          apiKey: keyInput.value,
+          baseUrl: sSpec.baseUrl,
+        });
+        keyInput.value = '';
+        render();
+      } catch (err) {
+        msgEl.className = 'error-text';
+        msgEl.textContent = err.message;
+      }
+    };
+
+    card.append(top, info, keyInput, saveBtn, msgEl);
+    main.appendChild(card);
+  }
+
+  const workerCard = document.createElement('section');
+  workerCard.className = 'card';
+  const workerInput = document.createElement('input');
+  workerInput.type = 'url';
+  workerInput.className = 'input';
+  workerInput.value = state.workerUrl;
+  workerInput.placeholder = t(state.lang, 'workerUrlPlaceholder');
+  const workerSave = document.createElement('button');
+  workerSave.type = 'button';
+  workerSave.className = 'btn';
+  workerSave.textContent = t(state.lang, 'saveWorkerBtn');
+  workerSave.onclick = async () => {
+    state.workerUrl = workerInput.value.trim();
+    await setMeta('worker_url_v1', state.workerUrl);
+    render();
+  };
+  workerCard.append(workerInput, workerSave);
+  main.appendChild(workerCard);
 
   const safetyCard = document.createElement('section');
   safetyCard.className = 'card';
@@ -650,7 +902,6 @@ function renderSettingsTab(shell) {
     state.chats = [];
     state.activeChatId = null;
     await refreshChats();
-    state.statusMsg = t(state.lang, 'dataDeletedMsg');
     render();
   };
 
@@ -735,6 +986,7 @@ function render() {
     shell.appendChild(main);
   } else {
     if (state.tab === 'chat') renderChatTab(shell);
+    else if (state.tab === 'research') renderResearchTab(shell);
     else if (state.tab === 'settings') renderSettingsTab(shell);
     else renderHistoryTab(shell);
 
@@ -742,6 +994,7 @@ function render() {
     nav.className = 'bottom-nav';
     for (const [tabKey, labelKey] of [
       ['chat', 'navChat'],
+      ['research', 'navResearch'],
       ['history', 'navHistory'],
       ['settings', 'navSettings'],
     ]) {

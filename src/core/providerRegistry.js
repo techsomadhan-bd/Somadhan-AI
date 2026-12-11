@@ -69,10 +69,39 @@ export const PROVIDER_REGISTRY = Object.freeze({
   },
 });
 
+export const SEARCH_PROVIDER_REGISTRY = Object.freeze({
+  tavily: {
+    id: 'tavily',
+    name: 'Tavily Search (Free 1,000/mo)',
+    baseUrl: 'https://api.tavily.com',
+    allowedHost: 'api.tavily.com',
+    getKeyUrl: 'https://app.tavily.com/',
+    docsUrl: 'https://docs.tavily.com/documentation/api-credits',
+    authType: 'bearer',
+    verifiedOn: '2026-12-07',
+    limitsNote: '1,000 credits/month, no credit card required.',
+  },
+  exa: {
+    id: 'exa',
+    name: 'Exa Search (Starter Free)',
+    baseUrl: 'https://api.exa.ai',
+    allowedHost: 'api.exa.ai',
+    getKeyUrl: 'https://dashboard.exa.ai/api-keys',
+    docsUrl: 'https://exa.ai/pricing',
+    authType: 'x-api-key',
+    verifiedOn: '2026-12-07',
+    limitsNote: 'Free starter monthly credits, no credit card required.',
+  },
+});
+
 export function getProviderSpec(providerId) {
-  return PROVIDER_REGISTRY[providerId] || null;
+  return PROVIDER_REGISTRY[providerId] || SEARCH_PROVIDER_REGISTRY[providerId] || null;
 }
 
 export function listBuiltinProviders() {
   return Object.values(PROVIDER_REGISTRY);
+}
+
+export function listSearchProviders() {
+  return Object.values(SEARCH_PROVIDER_REGISTRY);
 }

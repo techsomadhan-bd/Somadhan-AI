@@ -8,15 +8,12 @@
 - **Rules Reference:** docs/AGENT_MASTER_PROMPT.txt
 
 ## 1. Current Verified State
-- **Last Completed Stage:** Stage 1 — Step 1B (verified in Termux: `npm run lint` & `npm test` passed, 17 tests)
-- **Current Stage:** Stage 1 — Step 1C (Sanitizer, Secret Guard, Bangla/English Chat + Settings UI, Vite bundle + CSP `_headers`)
-- **Done:**
-  - Stage 0, Stage 1A (Vault + IndexedDB), Stage 1B (Transport + Gemini/Groq/OpenRouter/Ollama adapters)
-  - Stage 1C: `public/_headers` (S19 CSP), `src/core/secretGuard.js` (S15), `src/core/sanitizer.js` (S18), `src/core/i18n.js` (Bangla/English), `src/ui/streamThrottle.js` (26.6), `src/styles/app.css`, `index.html`, `src/main.js`, `tests/stage1c-sanitizer-guard.test.js`
+- **Last Completed Stage:** Stage 1 (Vault, DB, Transport, Gemini/OpenAI-compat Adapters, Sanitizer, Secret Guard, Bangla/English UI — 21 tests + Vite build passed)
+- **Current Stage:** Stage 2 (Research Mode — SSRF, BYO Worker `/v1/fetch`, Tavily/Exa adapters, 7-step deterministic pipeline, citation validator, Bangla-safe print-to-PDF)
 
-## 2. Active Decisions
-- D-001 through D-020 active; P-006 stage order followed (Stage 1 MVP -> Stage 2 Research -> Stage 3 Audit -> Stage 1.5b Smart Router -> Stage 5 Packaging -> Stage 6 Hardening)
-
-## 3. Next Exact Task
-- **Live MVP Verification (Stage 1 Done-Criteria) OR Stage 2 (Research Mode):**
-  - Test the built app in phone browser (`npm run dev -- --host` or `npm run build`) with real free keys, then begin **Stage 2: Research Mode** (Tavily + Exa search adapters, optional Cloudflare Worker `/v1/fetch` with SSRF hardening, 7-step deterministic pipeline + citation validator + Bangla-safe print-to-PDF export).
+## 2. Next Exact Task
+- **Stage 3 — Website Audit Mode:**
+  - Direct browser Google PageSpeed Insights v5 adapter (`src/adapters/pagespeed.js`, mobile + desktop across all 4 categories: performance, seo, accessibility, best-practices per Section 29.2)
+  - Passive header / robots.txt / sitemap.xml / SEO meta checks + MDN HTTP Observatory check
+  - Scored audit report with High/Med/Low prioritized fixes, coverage & unavailable-check disclosure (`F26`, `S10`, `S27`)
+  - Audit tab UI + unit tests (`tests/stage3-audit.test.js`)
