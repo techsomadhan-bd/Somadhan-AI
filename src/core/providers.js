@@ -32,7 +32,7 @@ export async function streamGroq({ apiKey, messages, model = 'llama-3.3-70b-vers
   });
 }
 
-export async function streamGemini({ apiKey, messages, model = 'gemini-2.0-flash', tone = 'toneNormal', signal, onChunk }) {
+export async function streamGemini({ apiKey, messages, model = 'gemini-3.8-flash', tone = 'toneNormal', signal, onChunk }) {
   const sys = TONE_PROMPTS[tone] || TONE_PROMPTS.toneNormal;
   const contents = messages.map(m => {
     const parts = [];

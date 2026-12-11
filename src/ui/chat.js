@@ -30,7 +30,7 @@ export function renderChatView(container, options = {}) {
     { id: 'groq:llama-3.3-70b-versatile', label: '⚡ Groq Llama-3.3 70B' },
     { id: 'groq:deepseek-r1-distill-llama-70b', label: '🧠 Groq DeepSeek-R1 70B' },
     { id: 'groq:llama-3.1-8b-instant', label: '🚀 Groq Llama-3.1 8B' },
-    { id: 'gemini:gemini-2.0-flash', label: '✨ Gemini 2.0 Flash' },
+    { id: 'gemini:gemini-3.8-flash', label: '✨ Gemini 3.8 Flash' },
     { id: 'openrouter:nousresearch/hermes-3-llama-3.1-405b:free', label: '🔓 OpenRouter Hermes-3 (Direct)' }
   ];
   models.forEach(m => {

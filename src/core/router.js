@@ -9,23 +9,42 @@ export async function dispatchChatStream({ messages, tone, selectedModel = 'auto
 
   const hasImage = messages.some(m => m.attachment?.type?.startsWith('image/'));
   const queue = [];
+  const added = new Set();
+
+  const addTask = (key, name, run) => {
+    if (added.has(key)) return;
+    added.add(key);
+    queue.push({ name, run });
+  };
 
   if (selectedModel !== 'auto') {
     const [prov, ...rest] = selectedModel.split(':');
     const modelId = rest.join(':');
-    if (prov === 'groq' && keys.groqKey) queue.push({ name: `Groq (${modelId})`, run: () => streamGroq({ apiKey: keys.groqKey, messages, model: modelId, tone, signal, onChunk }) });
-    if (prov === 'gemini' && keys.geminiKeys?.[0]) queue.push({ name: `Gemini (${modelId})`, run: () => streamGemini({ apiKey: keys.geminiKeys[0], messages, model: modelId, tone, signal, onChunk }) });
-    if (prov === 'openrouter' && keys.openRouterKey) queue.push({ name: `OpenRouter (${modelId.split('/')[1] || modelId})`, run: () => streamOpenRouter({ apiKey: keys.openRouterKey, messages, model: modelId, tone, signal, onChunk }) });
+    if (prov === 'groq' && keys.groqKey) {
+      addTask(`groq:${modelId}`, `Groq (${modelId})`, () => streamGroq({ apiKey: keys.groqKey, messages, model: modelId, tone, signal, onChunk }));
+    }
+    if (prov === 'gemini' && keys.geminiKeys?.[0]) {
+      addTask(`gemini:${modelId}`, `Gemini (${modelId})`, () => streamGemini({ apiKey: keys.geminiKeys[0], messages, model: modelId, tone, signal, onChunk }));
+    }
+    if (prov === 'openrouter' && keys.openRouterKey) {
+      addTask(`openrouter:${modelId}`, `OpenRouter (${modelId.split('/')[1] || modelId})`, () => streamOpenRouter({ apiKey: keys.openRouterKey, messages, model: modelId, tone, signal, onChunk }));
+    }
   }
 
   if (hasImage && keys.geminiKeys?.[0]) {
-    queue.push({ name: 'Gemini Vision (2.0 Flash)', run: () => streamGemini({ apiKey: keys.geminiKeys[0], messages, tone, signal, onChunk }) });
+    addTask('gemini:gemini-3.8-flash', 'Gemini Vision (3.8 Flash)', () => streamGemini({ apiKey: keys.geminiKeys[0], messages, model: 'gemini-3.8-flash', tone, signal, onChunk }));
   }
-  if (keys.groqKey) queue.push({ name: 'Groq (Llama-3.3 70B)', run: () => streamGroq({ apiKey: keys.groqKey, messages, tone, signal, onChunk }) });
-  if (keys.geminiKeys?.[0]) queue.push({ name: 'Google Gemini (2.0 Flash)', run: () => streamGemini({ apiKey: keys.geminiKeys[0], messages, tone, signal, onChunk }) });
-  if (keys.openRouterKey) queue.push({ name: 'OpenRouter (Free Llama-3.3)', run: () => streamOpenRouter({ apiKey: keys.openRouterKey, messages, tone, signal, onChunk }) });
+  if (keys.groqKey) {
+    addTask('groq:llama-3.3-70b-versatile', 'Groq (Llama-3.3 70B)', () => streamGroq({ apiKey: keys.groqKey, messages, model: 'llama-3.3-70b-versatile', tone, signal, onChunk }));
+  }
+  if (keys.geminiKeys?.[0]) {
+    addTask('gemini:gemini-3.8-flash', 'Google Gemini (3.8 Flash)', () => streamGemini({ apiKey: keys.geminiKeys[0], messages, model: 'gemini-3.8-flash', tone, signal, onChunk }));
+  }
+  if (keys.openRouterKey) {
+    addTask('openrouter:meta-llama/llama-3.3-70b-instruct:free', 'OpenRouter (Free Llama-3.3)', () => streamOpenRouter({ apiKey: keys.openRouterKey, messages, model: 'meta-llama/llama-3.3-70b-instruct:free', tone, signal, onChunk }));
+  }
 
-  let lastErr = null;
+  const errors = [];
   for (const item of queue) {
     try {
       if (onModelSelected) onModelSelected(item.name);
@@ -33,8 +52,8 @@ export async function dispatchChatStream({ messages, tone, selectedModel = 'auto
       return item.name;
     } catch (err) {
       if (signal?.aborted) throw err;
-      lastErr = err;
+      errors.push(`${item.name}: ${err.message}`);
     }
   }
-  throw new Error(`সব প্রোভাইডার ব্যর্থ হয়েছে: ${lastErr?.message || 'Network Error'}`);
+  throw new Error(errors.join(' | ') || 'Network Error');
 }
