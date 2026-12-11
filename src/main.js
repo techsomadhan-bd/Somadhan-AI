@@ -1,12 +1,19 @@
-import { runWebsiteAudit } from './adapters/auditRunner.js';
 import { createGeminiAdapter } from './adapters/gemini.js';
+import { createObservatoryAdapter } from './adapters/observatory.js';
 import { createOpenAiCompatAdapter } from './adapters/openaiCompat.js';
+import { createPageSpeedAdapter } from './adapters/pagespeed.js';
 import { createExaSearchAdapter, createTavilySearchAdapter } from './adapters/search.js';
+import { runPassiveSiteChecks } from './core/auditChecks.js';
+import { buildAuditReport } from './core/auditReport.js';
+import { compactConversationMessages } from './core/banglaCompaction.js';
+import { executeWithFailover } from './core/failoverRunner.js';
 import { t } from './core/i18n.js';
 import { getProviderSpec, listBuiltinProviders, listSearchProviders } from './core/providerRegistry.js';
 import { runResearchPipeline } from './core/researchPipeline.js';
+import { route } from './core/router.js';
 import { createSanitizer } from './core/sanitizer.js';
 import { scanForSecrets } from './core/secretGuard.js';
+import { validateFetchUrl } from './core/ssrfPolicy.js';
 import {
   deleteAllData,
   deleteChat,
@@ -28,13 +35,15 @@ const { renderSafeMarkdown } = createSanitizer(window);
 
 const state = {
   lang: 'bn',
-  tab: 'chat', // 'chat' | 'research' | 'audit' | 'history' | 'settings'
+  tab: 'chat',
   hasVault: false,
   unlocked: false,
   chats: [],
   activeChatId: null,
-  selectedSlotId: '',
+  selectedSlotId: 'auto', // 'auto' or explicit slotId
   selectedModelId: '',
+  privacyLevel: 'normal', // 'normal' | 'private'
+  cooldowns: {},
   modelsByProvider: {},
   workerUrl: '',
   streaming: false,
@@ -45,9 +54,8 @@ const state = {
   researchResult: null,
   auditRunning: false,
   auditAbort: null,
-  auditProgress: null,
+  auditStatus: '',
   auditResult: null,
-  auditError: '',
   isOffline: !navigator.onLine,
 };
 
@@ -61,7 +69,7 @@ function makeSearchAdapter(searchId) {
   return createTavilySearchAdapter({ transport });
 }
 
-function makeWorkerPageFetcher() {
+function createWorkerPageFetcher() {
   if (!state.workerUrl) return null;
   const endpoint = `${state.workerUrl.replace(/\/+$/, '')}/v1/fetch`;
   return async (url, signal) => {
@@ -83,7 +91,7 @@ function createNewChatObject() {
   return {
     id: `chat-${Date.now()}`,
     title: t(state.lang, 'newChat'),
-    privacyLevel: 'normal',
+    privacyLevel: state.privacyLevel,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     messages: [],
@@ -153,12 +161,12 @@ function getSearchSlots() {
 
 function downloadTextFile(filename, content, mimeType) {
   const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
+  const u = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
+  a.href = u;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(u);
 }
 
 function renderReportExportButtons(container, prefix, markdown) {
@@ -231,7 +239,9 @@ function renderVaultGate(main) {
   card.className = 'vault-card';
 
   const h2 = document.createElement('h2');
-  h2.textContent = state.hasVault ? t(state.lang, 'unlockVaultTitle') : t(state.lang, 'createVaultTitle');
+  h2.textContent = state.hasVault
+    ? t(state.lang, 'unlockVaultTitle')
+    : t(state.lang, 'createVaultTitle');
 
   const note = document.createElement('p');
   note.className = 'muted-text';
@@ -254,7 +264,9 @@ function renderVaultGate(main) {
   const submitBtn = document.createElement('button');
   submitBtn.type = 'submit';
   submitBtn.className = 'btn btn-primary';
-  submitBtn.textContent = state.hasVault ? t(state.lang, 'unlockBtn') : t(state.lang, 'createVaultBtn');
+  submitBtn.textContent = state.hasVault
+    ? t(state.lang, 'unlockBtn')
+    : t(state.lang, 'createVaultBtn');
 
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -271,8 +283,6 @@ function renderVaultGate(main) {
         state.hasVault = true;
       }
       state.unlocked = true;
-      const slots = getAiSlots();
-      if (slots.length > 0 && !state.selectedSlotId) state.selectedSlotId = slots[0].slotId;
       render();
     } catch {
       errEl.textContent = t(state.lang, 'wrongPassphrase');
@@ -286,10 +296,12 @@ function renderVaultGate(main) {
 
 function renderChatTab(shell) {
   const slots = getAiSlots();
-  if (slots.length > 0 && !slots.some((s) => s.slotId === state.selectedSlotId)) {
-    state.selectedSlotId = slots[0].slotId;
+  if (state.selectedSlotId !== 'auto' && !slots.some((s) => s.slotId === state.selectedSlotId)) {
+    state.selectedSlotId = 'auto';
   }
-  const activeSlot = slots.find((s) => s.slotId === state.selectedSlotId) || null;
+  const manualSlot = state.selectedSlotId === 'auto'
+    ? null
+    : slots.find((s) => s.slotId === state.selectedSlotId) || null;
 
   const controls = document.createElement('div');
   controls.className = 'chat-controls';
@@ -297,19 +309,19 @@ function renderChatTab(shell) {
   const slotSelect = document.createElement('select');
   slotSelect.className = 'select';
   slotSelect.setAttribute('aria-label', 'Provider');
-  if (slots.length === 0) {
+
+  const autoOpt = document.createElement('option');
+  autoOpt.value = 'auto';
+  autoOpt.textContent = t(state.lang, 'autoRouterOpt');
+  if (state.selectedSlotId === 'auto') autoOpt.selected = true;
+  slotSelect.appendChild(autoOpt);
+
+  for (const s of slots) {
     const opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = t(state.lang, 'noProviderSelected');
+    opt.value = s.slotId;
+    opt.textContent = `${s.label} (${s.maskedKey})`;
+    if (s.slotId === state.selectedSlotId) opt.selected = true;
     slotSelect.appendChild(opt);
-  } else {
-    for (const s of slots) {
-      const opt = document.createElement('option');
-      opt.value = s.slotId;
-      opt.textContent = `${s.label} (${s.maskedKey})`;
-      if (s.slotId === state.selectedSlotId) opt.selected = true;
-      slotSelect.appendChild(opt);
-    }
   }
   slotSelect.onchange = () => {
     state.selectedSlotId = slotSelect.value;
@@ -320,8 +332,8 @@ function renderChatTab(shell) {
   const modelSelect = document.createElement('select');
   modelSelect.className = 'select';
   modelSelect.setAttribute('aria-label', 'Model');
-  if (activeSlot) {
-    const models = getAvailableModels(activeSlot.providerId);
+  if (manualSlot) {
+    const models = getAvailableModels(manualSlot.providerId);
     if (!state.selectedModelId || !models.some((m) => m.id === state.selectedModelId)) {
       state.selectedModelId = models[0]?.id || '';
     }
@@ -335,14 +347,25 @@ function renderChatTab(shell) {
     modelSelect.onchange = () => {
       state.selectedModelId = modelSelect.value;
     };
+  } else {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'Smart Model';
+    modelSelect.appendChild(opt);
   }
 
-  const privacyBadge = document.createElement('span');
-  privacyBadge.className = 'muted-text';
-  const spec = activeSlot ? getProviderSpec(activeSlot.providerId) : null;
-  privacyBadge.textContent = spec?.isLocal ? t(state.lang, 'privacyPrivate') : t(state.lang, 'privacyNormal');
+  const privBtn = document.createElement('button');
+  privBtn.type = 'button';
+  privBtn.className = state.privacyLevel === 'private' ? 'btn btn-primary' : 'btn';
+  privBtn.textContent = state.privacyLevel === 'private'
+    ? t(state.lang, 'privacyPrivate')
+    : t(state.lang, 'privacyNormal');
+  privBtn.onclick = () => {
+    state.privacyLevel = state.privacyLevel === 'private' ? 'normal' : 'private';
+    render();
+  };
 
-  controls.append(slotSelect, modelSelect, privacyBadge);
+  controls.append(slotSelect, modelSelect, privBtn);
   shell.appendChild(controls);
 
   const main = document.createElement('main');
@@ -378,7 +401,9 @@ function renderChatTab(shell) {
       const meta = document.createElement('div');
       meta.className = 'message-meta';
       const who = document.createElement('span');
-      who.textContent = msg.role === 'user' ? 'You' : `${msg.provider || 'AI'} · ${msg.model || ''}`;
+      who.textContent = msg.role === 'user'
+        ? 'You'
+        : `${msg.provider || 'AI'} · ${msg.model || ''}${msg.taskType ? ` · ${msg.taskType}` : ''}`;
       meta.appendChild(who);
 
       const body = document.createElement('div');
@@ -440,7 +465,7 @@ function renderChatTab(shell) {
     warnBox.textContent = '';
     const text = textarea.value.trim();
     if (!text) return;
-    if (!activeSlot) {
+    if (slots.length === 0) {
       warnBox.textContent = t(state.lang, 'noProviderSelected');
       return;
     }
@@ -451,15 +476,36 @@ function renderChatTab(shell) {
       return;
     }
 
+    const decision = route({
+      prompt: text,
+      configuredSlots: slots,
+      cooldowns: state.cooldowns,
+      privacyLevel: state.privacyLevel,
+      manualSlotId: manualSlot ? manualSlot.slotId : null,
+      manualModelId: manualSlot ? state.selectedModelId : null,
+      modelsByProvider: state.modelsByProvider,
+    });
+
+    if (!decision.selectedSlotId) {
+      warnBox.textContent = decision.reason;
+      return;
+    }
+
     textarea.value = '';
     const chat = getActiveChat();
     if (chat.messages.length === 0) chat.title = text.slice(0, 40);
     chat.messages.push({ role: 'user', content: text, timestamp: Date.now() });
+
+    const compacted = compactConversationMessages(chat.messages, {
+      maxInputTokens: decision.selectedProviderId === 'groq' ? 4000 : 12000,
+    });
+
     const assistantMsg = {
       role: 'assistant',
       content: '',
-      provider: activeSlot.providerId,
-      model: state.selectedModelId,
+      provider: decision.selectedProviderId,
+      model: decision.selectedModelId,
+      taskType: decision.taskType,
       timestamp: Date.now(),
     };
     chat.messages.push(assistantMsg);
@@ -481,16 +527,23 @@ function renderChatTab(shell) {
     });
 
     try {
-      const adapter = makeAdapter(activeSlot.providerId);
-      for await (const ev of adapter.chat({
-        messages: chat.messages.slice(0, -1),
-        model: state.selectedModelId,
-        stream: true,
-        slotId: activeSlot.slotId,
+      for await (const ev of executeWithFailover({
+        decision,
+        configuredSlots: slots,
+        cooldowns: state.cooldowns,
+        modelsByProvider: state.modelsByProvider,
+        makeAdapter,
+        messages: compacted.messages,
         signal: state.abortController.signal,
       })) {
-        if (ev.type === 'delta') throttled.push(ev.text);
-        else if (ev.type === 'error') throttled.push(`\n\n**Error:** ${ev.error.safeMessage}`);
+        if (ev.type === 'provider_selected') {
+          assistantMsg.provider = ev.providerId;
+          assistantMsg.model = ev.modelId;
+        } else if (ev.type === 'delta') {
+          throttled.push(ev.text);
+        } else if (ev.type === 'error') {
+          throttled.push(`\n\n**Error:** ${ev.error.safeMessage}`);
+        }
       }
       assistantMsg.content = throttled.finish();
     } catch (err) {
@@ -520,7 +573,6 @@ function renderResearchTab(shell) {
 
   const card = document.createElement('section');
   card.className = 'card no-print';
-
   const h2 = document.createElement('h2');
   h2.textContent = t(state.lang, 'researchTitle');
   card.appendChild(h2);
@@ -554,7 +606,7 @@ function renderResearchTab(shell) {
     for (const s of aiSlots) {
       const opt = document.createElement('option');
       opt.value = s.slotId;
-      opt.textContent = s.label;
+      opt.textContent = `${s.label}`;
       aiSel.appendChild(opt);
     }
 
@@ -563,7 +615,7 @@ function renderResearchTab(shell) {
     for (const s of searchSlots) {
       const opt = document.createElement('option');
       opt.value = s.slotId;
-      opt.textContent = s.label;
+      opt.textContent = `${s.label}`;
       searchSel.appendChild(opt);
     }
 
@@ -597,7 +649,7 @@ function renderResearchTab(shell) {
         aiSlotId: aiSlot.slotId,
         searchAdapter: makeSearchAdapter(sSlot.providerId),
         searchSlotId: sSlot.slotId,
-        pageFetcher: makeWorkerPageFetcher(),
+        pageFetcher: createWorkerPageFetcher(),
         signal: state.researchAbort.signal,
         onProgress: (p) => {
           state.researchProgress = p;
@@ -648,10 +700,9 @@ function renderAuditTab(shell) {
 
   const h2 = document.createElement('h2');
   h2.textContent = t(state.lang, 'auditTitle');
-
-  const permNote = document.createElement('p');
-  permNote.className = 'muted-text';
-  permNote.textContent = t(state.lang, 'auditPermissionNote');
+  const note = document.createElement('p');
+  note.className = 'muted-text';
+  note.textContent = t(state.lang, 'auditNote');
 
   const form = document.createElement('form');
   form.className = 'vault-card';
@@ -665,7 +716,6 @@ function renderAuditTab(shell) {
 
   const errEl = document.createElement('div');
   errEl.className = 'error-text';
-  if (state.auditError) errEl.textContent = state.auditError;
 
   const runBtn = document.createElement('button');
   runBtn.type = state.auditRunning ? 'button' : 'submit';
@@ -678,46 +728,54 @@ function renderAuditTab(shell) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (state.auditRunning) return;
-    state.auditError = '';
-    const targetUrl = urlInput.value.trim();
-    if (!targetUrl) return;
+    errEl.textContent = '';
+
+    let safeUrl;
+    try {
+      safeUrl = validateFetchUrl(urlInput.value);
+    } catch (err) {
+      errEl.textContent = err.message;
+      return;
+    }
 
     state.auditRunning = true;
     state.auditAbort = new AbortController();
-    state.auditProgress = { step: 'pagespeed_mobile_desktop', status: 'running' };
+    state.auditStatus = 'Running PageSpeed Insights (Mobile + Desktop)...';
     render();
 
-    try {
-      const res = await runWebsiteAudit({
-        url: targetUrl,
-        transport,
-        pageFetcher: makeWorkerPageFetcher(),
+    const psiAdapter = createPageSpeedAdapter({ transport });
+    const obsAdapter = createObservatoryAdapter({ transport });
+
+    const [psiRes, passiveRes, obsRes] = await Promise.all([
+      psiAdapter.auditBoth({ url: safeUrl, signal: state.auditAbort.signal }),
+      runPassiveSiteChecks({
+        url: safeUrl,
+        pageFetcher: createWorkerPageFetcher(),
         signal: state.auditAbort.signal,
-        onProgress: (p) => {
-          state.auditProgress = p;
-          const b = shell.querySelector('#audit-progress-badge');
-          if (b) b.textContent = `Step: ${p.step} | Status: ${p.status}`;
-        },
-      });
-      state.auditResult = res;
-    } catch (err) {
-      state.auditError = err.message;
-    } finally {
-      state.auditRunning = false;
-      state.auditAbort = null;
-      render();
-    }
+      }),
+      obsAdapter.scanHost({ url: safeUrl, signal: state.auditAbort.signal }),
+    ]);
+
+    state.auditResult = buildAuditReport({
+      url: safeUrl,
+      psi: psiRes,
+      passive: passiveRes,
+      observatory: obsRes,
+    });
+    state.auditRunning = false;
+    state.auditAbort = null;
+    state.auditStatus = 'Audit complete.';
+    render();
   };
 
   form.append(urlInput, errEl, runBtn);
-  card.append(h2, permNote, form);
+  card.append(h2, note, form);
 
-  if (state.auditProgress) {
-    const b = document.createElement('div');
-    b.id = 'audit-progress-badge';
-    b.className = 'muted-text';
-    b.textContent = `Step: ${state.auditProgress.step} | Status: ${state.auditProgress.status}`;
-    card.appendChild(b);
+  if (state.auditStatus) {
+    const st = document.createElement('div');
+    st.className = 'muted-text';
+    st.textContent = state.auditStatus;
+    card.appendChild(st);
   }
 
   main.appendChild(card);
@@ -809,7 +867,6 @@ function renderSettingsTab(shell) {
           confirmedCustomHost: Boolean(confirmCheckbox?.checked),
         });
         keyInput.value = '';
-        state.selectedSlotId = slotId;
         msgEl.className = 'success-text';
         msgEl.textContent = t(state.lang, 'keySavedMsg');
         render();

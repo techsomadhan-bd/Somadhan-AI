@@ -1,259 +1,242 @@
-const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
+import { validateFetchUrl } from './ssrfPolicy.js';
 
-export function analyzeSecurityHeaders(headers = {}, finalUrl = '') {
+export function analyzeSecurityHeaders(headersObj = {}, targetUrl = '') {
+  const normalized = {};
+  for (const [k, v] of Object.entries(headersObj || {})) {
+    if (v) normalized[k.toLowerCase()] = String(v);
+  }
+
   const findings = [];
-  const lowerHeaders = {};
-  for (const [k, v] of Object.entries(headers || {})) {
-    lowerHeaders[k.toLowerCase()] = String(v || '');
-  }
-
-  if (finalUrl.startsWith('http://')) {
-    findings.push({
-      id: 'sec-https',
-      category: 'security',
-      severity: 'high',
-      title: 'Site served over insecure HTTP',
-      evidence: `Final URL is ${finalUrl}`,
-      recommendation: 'Enable HTTPS and redirect all HTTP traffic to HTTPS.',
-      source: 'Passive Header Check',
-      status: 'measured',
-    });
-  }
-
-  const requiredHeaders = [
+  const checks = [
     {
-      key: 'strict-transport-security',
-      severity: 'medium',
+      header: 'strict-transport-security',
+      severity: targetUrl.startsWith('https://') ? 'high' : 'medium',
       title: 'Missing Strict-Transport-Security (HSTS) header',
-      recommendation: 'Add Strict-Transport-Security to enforce HTTPS connections.',
+      recommendation: 'Send Strict-Transport-Security: max-age=31536000; includeSubDomains on HTTPS responses.',
+      userImpact: 'Visitors on initial HTTP links can face downgrade attacks.',
     },
     {
-      key: 'content-security-policy',
+      header: 'content-security-policy',
       severity: 'high',
       title: 'Missing Content-Security-Policy (CSP) header',
-      recommendation: 'Configure a strict Content-Security-Policy to mitigate XSS attacks.',
+      recommendation: 'Add a restrictive Content-Security-Policy header to limit script/object execution.',
+      userImpact: 'Increases impact of XSS vulnerabilities if user input is mishandled.',
     },
     {
-      key: 'x-content-type-options',
+      header: 'x-content-type-options',
       severity: 'medium',
-      title: 'Missing X-Content-Type-Options: nosniff header',
-      recommendation: 'Set X-Content-Type-Options: nosniff to prevent MIME sniffing.',
+      title: 'Missing X-Content-Type-Options: nosniff',
+      recommendation: 'Set X-Content-Type-Options: nosniff on all responses.',
+      userImpact: 'Prevents browsers from MIME-sniffing files into executable scripts.',
     },
     {
-      key: 'x-frame-options',
+      header: 'x-frame-options',
       severity: 'low',
-      title: 'Missing X-Frame-Options header',
-      recommendation: 'Set X-Frame-Options: DENY or SAMEORIGIN (or CSP frame-ancestors) to prevent clickjacking.',
+      title: 'Missing X-Frame-Options (or frame-ancestors CSP)',
+      recommendation: 'Set X-Frame-Options: DENY or SAMEORIGIN (or CSP frame-ancestors).',
+      userImpact: 'Helps defend pages against clickjacking in hidden iframes.',
     },
     {
-      key: 'referrer-policy',
+      header: 'referrer-policy',
       severity: 'low',
       title: 'Missing Referrer-Policy header',
-      recommendation: 'Set Referrer-Policy (e.g. strict-origin-when-cross-origin or no-referrer).',
+      recommendation: 'Set Referrer-Policy: strict-origin-when-cross-origin or no-referrer.',
+      userImpact: 'Controls how much URL path information leaks to external sites.',
     },
   ];
 
-  for (const h of requiredHeaders) {
-    if (!lowerHeaders[h.key]) {
+  let presentCount = 0;
+  for (const item of checks) {
+    if (normalized[item.header]) {
+      presentCount += 1;
+    } else {
       findings.push({
-        id: `sec-${h.key}`,
+        id: `hdr-${item.header}`,
         category: 'security',
-        severity: h.severity,
-        title: h.title,
-        evidence: `${h.key} header not returned`,
-        recommendation: h.recommendation,
-        source: 'Passive HTTP Headers',
+        severity: item.severity,
+        title: item.title,
+        evidence: `Header "${item.header}" not found in HTTP response.`,
+        recommendation: item.recommendation,
+        userImpact: item.userImpact,
+        source: 'Passive HTTP Header Check',
         status: 'measured',
       });
     }
   }
 
-  return findings;
+  return {
+    checkedCount: checks.length,
+    presentCount,
+    score: Math.round((presentCount / checks.length) * 100),
+    findings,
+  };
 }
 
 export function analyzeHtmlSeo(html = '') {
   const findings = [];
-  if (typeof html !== 'string' || !html.trim()) {
-    return findings;
-  }
+  const hasTitle = /<title[^>]*>([^<]+)<\/title>/i.test(html);
+  const hasMetaDesc = /<meta[^>]+name=["']description["'][^>]+content=["'][^"']+["']/i.test(html)
+    || /<meta[^>]+content=["'][^"']+["'][^>]+name=["']description["']/i.test(html);
+  const hasCanonical = /<link[^>]+rel=["']canonical["'][^>]+href=["'][^"']+["']/i.test(html);
+  const hasH1 = /<h1[^>]*>[\s\S]+?<\/h1>/i.test(html);
+  const hasLang = /<html[^>]+lang=["'][a-zA-Z-]+["']/i.test(html);
+  const hasViewport = /<meta[^>]+name=["']viewport["']/i.test(html);
 
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
-  if (!title) {
-    findings.push({
-      id: 'seo-missing-title',
-      category: 'seo',
+  const items = [
+    {
+      ok: hasTitle,
+      id: 'seo-title',
       severity: 'high',
       title: 'Missing <title> tag',
-      evidence: 'No <title> element detected in HTML.',
-      recommendation: 'Add a unique, descriptive <title> (50-60 characters).',
-      source: 'Passive HTML Check',
-      status: 'measured',
-    });
-  } else if (title.length < 15 || title.length > 70) {
-    findings.push({
-      id: 'seo-title-length',
-      category: 'seo',
-      severity: 'low',
-      title: 'Sub-optimal <title> length',
-      evidence: `Title length is ${title.length} characters.`,
-      recommendation: 'Keep <title> between 15 and 65 characters for search snippets.',
-      source: 'Passive HTML Check',
-      status: 'heuristic',
-    });
-  }
-
-  if (!/<meta[^>]+name=["']description["'][^>]*content=["'][^"']+["']/i.test(html)) {
-    findings.push({
-      id: 'seo-meta-desc',
-      category: 'seo',
+      recommendation: 'Add a unique, descriptive <title> inside <head>.',
+      userImpact: 'Search engines and browser tabs cannot label the page clearly.',
+    },
+    {
+      ok: hasMetaDesc,
+      id: 'seo-description',
       severity: 'medium',
       title: 'Missing meta description',
-      evidence: 'No <meta name="description"> tag found.',
-      recommendation: 'Add a concise 120-160 character meta description.',
-      source: 'Passive HTML Check',
-      status: 'measured',
-    });
-  }
-
-  if (!/<meta[^>]+name=["']viewport["']/i.test(html)) {
-    findings.push({
+      recommendation: 'Add <meta name="description" content="..."> summarizing the page.',
+      userImpact: 'Search results may display random body snippets.',
+    },
+    {
+      ok: hasViewport,
       id: 'seo-viewport',
-      category: 'accessibility',
       severity: 'high',
       title: 'Missing mobile viewport meta tag',
-      evidence: 'No <meta name="viewport"> found.',
-      recommendation: 'Add <meta name="viewport" content="width=device-width, initial-scale=1.0"> for mobile rendering.',
-      source: 'Passive HTML Check',
-      status: 'measured',
-    });
-  }
-
-  if (!/<link[^>]+rel=["']canonical["']/i.test(html)) {
-    findings.push({
+      recommendation: 'Add <meta name="viewport" content="width=device-width, initial-scale=1.0">.',
+      userImpact: 'Mobile users may see zoomed-out desktop layout.',
+    },
+    {
+      ok: hasCanonical,
       id: 'seo-canonical',
-      category: 'seo',
       severity: 'low',
       title: 'Missing canonical link tag',
-      evidence: 'No <link rel="canonical"> found.',
-      recommendation: 'Add a canonical link to prevent duplicate URL indexing.',
-      source: 'Passive HTML Check',
-      status: 'heuristic',
-    });
-  }
-
-  if (!/<html[^>]+lang=/i.test(html)) {
-    findings.push({
-      id: 'a11y-html-lang',
-      category: 'accessibility',
+      recommendation: 'Add <link rel="canonical" href="..."> to avoid duplicate URL indexing.',
+      userImpact: 'Duplicate query/trailing-slash URLs may split search ranking.',
+    },
+    {
+      ok: hasLang,
+      id: 'seo-lang',
       severity: 'medium',
-      title: 'Missing lang attribute on <html>',
-      evidence: '<html> tag does not specify a language attribute.',
-      recommendation: 'Set lang="bn" or lang="en" on <html> so screen readers use the right pronunciation.',
-      source: 'Passive HTML Check',
-      status: 'measured',
-    });
-  }
-
-  return findings;
-}
-
-export function analyzeRobotsAndSitemap({ robotsOk = false, robotsStatus = 0, sitemapOk = false, sitemapStatus = 0 }) {
-  const findings = [];
-  if (!robotsOk) {
-    findings.push({
-      id: 'seo-robots-txt',
-      category: 'seo',
+      title: 'Missing <html lang="..."> attribute',
+      recommendation: 'Declare the primary language, e.g., <html lang="bn"> or <html lang="en">.',
+      userImpact: 'Screen readers and translation tools rely on lang for pronunciation.',
+    },
+    {
+      ok: hasH1,
+      id: 'seo-h1',
       severity: 'low',
-      title: 'robots.txt missing or unreachable',
-      evidence: `GET /robots.txt returned status ${robotsStatus || 'unavailable'}.`,
-      recommendation: 'Add a valid /robots.txt file to guide search engine crawlers.',
-      source: 'Passive Crawl Check',
-      status: 'measured',
-    });
-  }
-  if (!sitemapOk) {
-    findings.push({
-      id: 'seo-sitemap-xml',
-      category: 'seo',
-      severity: 'low',
-      title: 'sitemap.xml missing or unreachable',
-      evidence: `GET /sitemap.xml returned status ${sitemapStatus || 'unavailable'}.`,
-      recommendation: 'Provide an XML sitemap and reference it in robots.txt.',
-      source: 'Passive Crawl Check',
-      status: 'measured',
-    });
-  }
-  return findings;
-}
-
-export function aggregateAndBuildAuditReport({
-  url,
-  scanDate,
-  mobilePsi,
-  desktopPsi,
-  passiveFindings = [],
-  observatory = null,
-  unavailableChecks = [],
-}) {
-  const allFindings = [
-    ...(mobilePsi?.ok ? mobilePsi.findings : []),
-    ...(desktopPsi?.ok ? desktopPsi.findings : []),
-    ...passiveFindings,
+      title: 'Missing primary <h1> heading',
+      recommendation: 'Include one clear <h1> heading describing the main topic.',
+      userImpact: 'Weakens document outline for accessibility and SEO.',
+    },
   ];
 
-  allFindings.sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9));
-
-  const lines = [];
-  lines.push(`# Website Audit Report: ${url}`);
-  lines.push('');
-  lines.push(`- **Target URL:** ${url}`);
-  lines.push(`- **Scan Date:** ${scanDate}`);
-  lines.push('- **Mode:** Read-only passive checks + Google PageSpeed Insights v5 (S10, S27)');
-  lines.push('');
-
-  lines.push('## Measured Scores (0-100)');
-  if (mobilePsi?.ok) {
-    const s = mobilePsi.scores;
-    lines.push(`- **Mobile:** Performance ${s.performance ?? 'N/A'} | SEO ${s.seo ?? 'N/A'} | Accessibility ${s.accessibility ?? 'N/A'} | Best Practices ${s.bestPractices ?? 'N/A'}`);
-  } else {
-    lines.push(`- **Mobile PageSpeed:** Unavailable (${mobilePsi?.error?.safeMessage || 'Not run'})`);
-  }
-
-  if (desktopPsi?.ok) {
-    const s = desktopPsi.scores;
-    lines.push(`- **Desktop:** Performance ${s.performance ?? 'N/A'} | SEO ${s.seo ?? 'N/A'} | Accessibility ${s.accessibility ?? 'N/A'} | Best Practices ${s.bestPractices ?? 'N/A'}`);
-  } else {
-    lines.push(`- **Desktop PageSpeed:** Unavailable (${desktopPsi?.error?.safeMessage || 'Not run'})`);
-  }
-
-  if (observatory?.ok) {
-    lines.push(`- **MDN HTTP Observatory:** Grade **${observatory.grade}** (Score: ${observatory.score})`);
-  }
-  lines.push('');
-
-  lines.push('## Test Coverage & Unavailable Checks');
-  if (unavailableChecks.length === 0) {
-    lines.push('- All configured audit checks executed.');
-  } else {
-    for (const u of unavailableChecks) {
-      lines.push(`- **Unavailable:** ${u}`);
-    }
-  }
-  lines.push('');
-
-  lines.push('## Prioritized Fixes (High -> Medium -> Low)');
-  if (allFindings.length === 0) {
-    lines.push('- No critical issues found in the measured checks.');
-  } else {
-    for (const f of allFindings) {
-      lines.push(`- **[${f.severity.toUpperCase()}]** (${f.category} | \`${f.status}\`) **${f.title}** — ${f.evidence}. *Fix:* ${f.recommendation} _(Source: ${f.source})_`);
+  let passed = 0;
+  for (const item of items) {
+    if (item.ok) {
+      passed += 1;
+    } else {
+      findings.push({
+        id: item.id,
+        category: 'seo',
+        severity: item.severity,
+        title: item.title,
+        evidence: 'Tag not detected in fetched HTML.',
+        recommendation: item.recommendation,
+        userImpact: item.userImpact,
+        source: 'Passive HTML SEO Check',
+        status: 'measured',
+      });
     }
   }
 
   return {
-    findings: allFindings,
-    unavailableChecks,
-    reportMarkdown: lines.join('\n'),
+    passed,
+    total: items.length,
+    score: Math.round((passed / items.length) * 100),
+    findings,
+  };
+}
+
+export async function runPassiveSiteChecks({ url, pageFetcher, signal = null }) {
+  const safeUrl = validateFetchUrl(url);
+  const parsed = new URL(safeUrl);
+
+  if (typeof pageFetcher !== 'function') {
+    return {
+      available: false,
+      reason: 'No BYO Cloudflare Worker or native HTTP fetcher configured.',
+      findings: [],
+      unavailableChecks: [
+        'Passive HTTP Security Headers (requires Worker /v1/fetch or APK native HTTP)',
+        'Passive HTML SEO Meta Tags',
+        'robots.txt & sitemap.xml check',
+      ],
+    };
+  }
+
+  const pageRes = await pageFetcher(safeUrl, signal);
+  const headerReport = pageRes?.headers
+    ? analyzeSecurityHeaders(pageRes.headers, safeUrl)
+    : { checkedCount: 0, presentCount: 0, score: null, findings: [] };
+
+  const htmlSeo = pageRes?.bodyText
+    ? analyzeHtmlSeo(pageRes.bodyText)
+    : { passed: 0, total: 0, score: null, findings: [] };
+
+  const extraFindings = [];
+  let robotsOk = false;
+  let sitemapOk = false;
+
+  try {
+    const robotsRes = await pageFetcher(`${parsed.origin}/robots.txt`, signal);
+    robotsOk = Boolean(robotsRes?.ok && robotsRes.status === 200);
+    if (!robotsOk) {
+      extraFindings.push({
+        id: 'crawl-robots',
+        category: 'seo',
+        severity: 'low',
+        title: 'robots.txt not found (or non-200)',
+        evidence: `GET /robots.txt returned status ${robotsRes?.status ?? 'unavailable'}.`,
+        recommendation: 'Add a clean /robots.txt file specifying crawl rules and Sitemap URL.',
+        userImpact: 'Search crawlers lack explicit crawl guidance.',
+        source: 'Passive Crawl Check',
+        status: 'measured',
+      });
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  try {
+    const mapRes = await pageFetcher(`${parsed.origin}/sitemap.xml`, signal);
+    sitemapOk = Boolean(mapRes?.ok && mapRes.status === 200);
+    if (!sitemapOk) {
+      extraFindings.push({
+        id: 'crawl-sitemap',
+        category: 'seo',
+        severity: 'low',
+        title: 'sitemap.xml not found at default path',
+        evidence: `GET /sitemap.xml returned status ${mapRes?.status ?? 'unavailable'}.`,
+        recommendation: 'Publish an XML sitemap and link it from robots.txt.',
+        userImpact: 'New or deep pages may be discovered more slowly by search engines.',
+        source: 'Passive Crawl Check',
+        status: 'measured',
+      });
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  return {
+    available: true,
+    headerReport,
+    htmlSeo,
+    robotsOk,
+    sitemapOk,
+    findings: [...headerReport.findings, ...htmlSeo.findings, ...extraFindings],
+    unavailableChecks: [],
   };
 }

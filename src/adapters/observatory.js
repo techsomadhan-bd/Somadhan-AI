@@ -1,6 +1,5 @@
 import { validateFetchUrl } from '../core/ssrfPolicy.js';
 
-// [VERIFY] MDN HTTP Observatory v2 endpoint & rate limits may evolve; fail gracefully to 'unavailable'
 const OBSERVATORY_API = 'https://observatory-api.mdn.mozilla.net/api/v2/scan';
 
 export function createObservatoryAdapter({ transport }) {
@@ -9,10 +8,6 @@ export function createObservatoryAdapter({ transport }) {
     async scanHost({ url, signal = null }) {
       const safeUrl = validateFetchUrl(url);
       const parsed = new URL(safeUrl);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return { ok: false, status: 'unavailable', reason: 'Invalid scheme' };
-      }
-
       try {
         const res = await transport.request({
           url: `${OBSERVATORY_API}?host=${encodeURIComponent(parsed.hostname)}`,
@@ -32,7 +27,6 @@ export function createObservatoryAdapter({ transport }) {
           score: typeof data?.score === 'number' ? data.score : null,
           testsPassed: data?.tests_passed ?? null,
           testsQuantity: data?.tests_quantity ?? null,
-          detailsUrl: data?.details_url || null,
         };
       } catch (err) {
         return {
