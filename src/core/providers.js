@@ -1,5 +1,3 @@
-// ১০০% ফ্রি AI প্রোভাইডার ক্লায়েন্ট (Groq, Gemini, OpenRouter)
-
 const TONE_PROMPTS = {
   toneConcise: 'উত্তর খুব সংক্ষিপ্ত, স্পষ্ট এবং বুলেট পয়েন্ট আকারে বাংলায় দিন। অপ্রয়োজনীয় কথা বাদ দিন।',
   toneDetailed: 'উত্তর অত্যন্ত বিস্তারিত, ধাপে ধাপে গভীর বিশ্লেষণ ও প্রাসঙ্গিক উদাহরণসহ দিন।',
@@ -41,7 +39,7 @@ export async function streamGroq({ apiKey, messages, tone = 'toneNormal', signal
       const text = parsed.choices?.[0]?.delta?.content || '';
       if (text) onChunk(text);
     } catch {
-      // json chunk boundary
+      // json boundary
     }
   });
 }
