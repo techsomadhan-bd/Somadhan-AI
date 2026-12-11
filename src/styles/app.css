@@ -257,16 +257,6 @@ html, body {
   font-size: 0.84rem;
 }
 
-.blocked-image-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--bg-elevated);
-  border: 1px dashed var(--border-subtle);
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
 .composer {
   padding: 8px 12px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
@@ -287,16 +277,6 @@ html, body {
   color: var(--text-secondary);
 }
 .composer-row { display: flex; gap: 6px; align-items: flex-end; }
-
-.score-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.score-tile {
-  background: var(--bg-glass);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 10px;
-  text-align: center;
-}
-.score-num { font-size: 1.4rem; font-weight: 800; color: var(--accent-primary); }
 
 .bottom-nav {
   display: grid;
@@ -335,16 +315,4 @@ details summary { cursor: pointer; font-weight: 700; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-}
-
-@media print {
-  .top-bar, .bottom-nav, .composer, .chat-controls, .no-print, .scroll-fab { display: none !important; }
-  html, body, .app-shell, .main-area {
-    height: auto !important; overflow: visible !important;
-    background: #ffffff !important; color: #000000 !important;
-    border: none !important; box-shadow: none !important;
-    font-family: "Noto Sans Bengali", "Kalpurush", "Hind Siliguri", system-ui, sans-serif !important;
-    line-height: 1.7 !important;
-  }
-  a::after { content: " (" attr(href) ")"; font-size: 0.8em; }
 }
