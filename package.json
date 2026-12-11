@@ -1,0 +1,18 @@
+{
+  "name": "somadhan-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Somadhan-AI by TechSomadhan — Free BYOK AI Chatbot, Research & Website Audit Platform",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "lint": "node scripts/check-repo.mjs"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.8",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}
