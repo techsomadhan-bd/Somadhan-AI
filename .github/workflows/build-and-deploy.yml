@@ -1,4 +1,4 @@
-name: Build Web & Android APK
+name: Build Web & Release Android APK
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -18,8 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+      - run: npm install
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -35,27 +34,60 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 
-  build-android-apk:
+  build-and-release-apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+
+      - name: Detect Required Java Version
+        id: java_ver
+        run: |
+          CAP_VER=$(node -p "require('./package.json').dependencies['@capacitor/core'] || ''")
+          if echo "$CAP_VER" | grep -qE '^[\^~]?6\.'; then
+            echo "version=17" >> $GITHUB_OUTPUT
+          else
+            echo "version=21" >> $GITHUB_OUTPUT
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
-      - run: npm ci
+          java-version: ${{ steps.java_ver.outputs.version }}
+
+      - run: npm install
       - run: npm run build
-      - run: npx cap sync android
+
+      - name: Ensure Android Platform & Sync
+        run: |
+          if [ ! -f "android/gradlew" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+
+      - name: Prepare APK File
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Somadhan-AI-v1.0.${{ github.run_number }}.apk
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: Somadhan-AI-Debug-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Somadhan-AI-APK
+          path: Somadhan-AI-v1.0.${{ github.run_number }}.apk
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Somadhan-AI v1.0.${{ github.run_number }}
+          body: |
+            Somadhan-AI Android APK (com.techsomadhan.somadhanai).
+            Download the .apk file below and install directly on Android.
+          files: Somadhan-AI-v1.0.${{ github.run_number }}.apk
