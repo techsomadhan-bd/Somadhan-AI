@@ -1,4 +1,3 @@
-// AES-GCM + PBKDF2 (Web Crypto API) Secure Local Vault
 const STORAGE_KEY = 'smd_encrypted_vault';
 const PBKDF2_ITERATIONS = 310000;
 

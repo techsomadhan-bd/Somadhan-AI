@@ -1,6 +1,5 @@
 import { vault } from '../core/vault.js';
 import { t } from '../core/i18n.js';
-import { createIcon } from './icons.js';
 
 export function renderSettingsView(container, options = {}) {
   const { lang = 'bn', onPreferencesChanged = () => {} } = options;
@@ -9,7 +8,6 @@ export function renderSettingsView(container, options = {}) {
   const mainArea = document.createElement('div');
   mainArea.className = 'main-area';
 
-  // ভল্ট নিরাপত্তা কার্ড
   const vaultCard = document.createElement('div');
   vaultCard.className = 'vault-card';
 
@@ -60,7 +58,6 @@ export function renderSettingsView(container, options = {}) {
       }
     };
   } else {
-    // ভল্ট আনলকড - API Key কনফিগারেশন
     const keys = vault.getKeys() || {};
     vaultCard.innerHTML = `
       <div class="card-header">
@@ -70,28 +67,25 @@ export function renderSettingsView(container, options = {}) {
       <p class="muted-text">${t('vaultHonestNote', lang)}</p>
       
       <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 10px;">
-        <!-- Groq Key -->
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <strong>Groq Cloud API Key (আল্ট্রা ফাস্ট Llama-3)</strong>
+            <strong>Groq Cloud API Key (Llama-3.3 70B)</strong>
             <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="font-size: 0.8rem; color: var(--accent-primary);">${t('getFreeKey', lang)}</a>
           </div>
           <input type="password" id="key-groq" class="input" placeholder="gsk_..." value="${keys.groqKey || ''}" />
         </div>
 
-        <!-- Gemini Project Slot 1 -->
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <strong>Google AI Studio Key (Gemini 2.5 / 1.5 Pro)</strong>
+            <strong>Google AI Studio Key (Gemini 2.0 Flash)</strong>
             <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener" style="font-size: 0.8rem; color: var(--accent-primary);">${t('getFreeKey', lang)}</a>
           </div>
           <input type="password" id="key-gemini" class="input" placeholder="AIzaSy..." value="${keys.geminiKeys?.[0] || ''}" />
         </div>
 
-        <!-- OpenRouter Key -->
         <div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <strong>OpenRouter API Key (ফ্রি মডেল রাউটার)</strong>
+            <strong>OpenRouter API Key (ফ্রি মডেল)</strong>
             <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" style="font-size: 0.8rem; color: var(--accent-primary);">${t('getFreeKey', lang)}</a>
           </div>
           <input type="password" id="key-openrouter" class="input" placeholder="sk-or-..." value="${keys.openRouterKey || ''}" />
@@ -128,7 +122,6 @@ export function renderSettingsView(container, options = {}) {
     };
   }
 
-  // থিম, স্টাইল ও ফন্ট প্রিফারেন্স কার্ড
   const prefsCard = document.createElement('div');
   prefsCard.className = 'vault-card';
   prefsCard.innerHTML = `
