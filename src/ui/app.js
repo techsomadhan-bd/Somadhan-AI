@@ -1,6 +1,7 @@
 import { createIcon } from './icons.js';
 import { t } from '../core/i18n.js';
 import { renderChatView } from './chat.js';
+import { renderSettingsView } from './settings.js';
 
 export class AppShell {
   constructor(rootEl) {
@@ -14,8 +15,7 @@ export class AppShell {
     this.state = {
       messages: JSON.parse(localStorage.getItem('smd_chat_messages') || '[]'),
       isGenerating: false,
-      selectedTone: 'toneNormal',
-      vaultUnlocked: true
+      selectedTone: 'toneNormal'
     };
 
     this.applyPreferences();
@@ -32,7 +32,6 @@ export class AppShell {
     const shell = document.createElement('div');
     shell.className = 'app-shell';
 
-    // ১. টপ বার
     const topBar = document.createElement('header');
     topBar.className = 'top-bar';
 
@@ -49,7 +48,6 @@ export class AppShell {
     const actions = document.createElement('div');
     actions.className = 'top-bar-actions';
 
-    // থিম টগল বাটন
     const themeBtn = document.createElement('button');
     themeBtn.className = 'btn btn-sm';
     themeBtn.title = 'Theme Toggle';
@@ -57,7 +55,6 @@ export class AppShell {
     themeBtn.onclick = () => this.toggleTheme();
     actions.appendChild(themeBtn);
 
-    // নতুন চ্যাট বাটন
     const newChatBtn = document.createElement('button');
     newChatBtn.className = 'btn btn-sm btn-pill';
     newChatBtn.textContent = `+ ${t('newChat', this.lang)}`;
@@ -67,7 +64,6 @@ export class AppShell {
     topBar.appendChild(actions);
     shell.appendChild(topBar);
 
-    // ২. মেইন ভিউ কন্টেইনার
     this.viewContainer = document.createElement('div');
     this.viewContainer.style.flex = '1';
     this.viewContainer.style.display = 'flex';
@@ -75,7 +71,6 @@ export class AppShell {
     this.viewContainer.style.overflow = 'hidden';
     shell.appendChild(this.viewContainer);
 
-    // ৩. বটম নেভিগেশন বার
     const nav = document.createElement('nav');
     nav.className = 'bottom-nav';
 
@@ -132,6 +127,12 @@ export class AppShell {
       case 'chat':
         this.renderChat();
         break;
+      case 'settings':
+        renderSettingsView(this.viewContainer, {
+          lang: this.lang,
+          onPreferencesChanged: () => this.applyPreferences()
+        });
+        break;
       case 'research':
         this.renderPlaceholder('🔬 ' + t('navResearch', this.lang), 'ডিপ ওয়েব সার্চ ও রিসার্চ মডিউল প্রস্তুত হচ্ছে...');
         break;
@@ -140,9 +141,6 @@ export class AppShell {
         break;
       case 'history':
         this.renderPlaceholder('🕒 ' + t('navHistory', this.lang), 'পূর্ববর্তী সংরক্ষিত চ্যাট ও রিপোর্টের ইতিহাস...');
-        break;
-      case 'settings':
-        this.renderPlaceholder('⚙️ ' + t('navSettings', this.lang), 'API Key ভল্ট, মডেল রাউটার ও থিম কাস্টমাইজেশন...');
         break;
     }
   }
@@ -195,7 +193,6 @@ export class AppShell {
     this.state.isGenerating = true;
     this.renderChat();
 
-    // সিমুলেটেড AI রেসপন্স (API ইন্টিগ্রেশনের আগ পর্যন্ত প্রোটোটাইপ রেসপন্স)
     setTimeout(() => {
       if (!this.state.isGenerating) return;
 
@@ -223,7 +220,7 @@ export class AppShell {
 
   startNewChat() {
     if (this.state.messages.length === 0) return;
-    if (confirm('আপনি কি নতুন চ্যাট শুরু করতে চান? বর্তমান চ্যাট হিস্ট্রিতে সংরক্ষিত থাকবে।')) {
+    if (confirm('আপনি কি নতুন চ্যাট শুরু করতে চান?')) {
       this.state.messages = [];
       this.saveMessages();
       this.renderChat();
