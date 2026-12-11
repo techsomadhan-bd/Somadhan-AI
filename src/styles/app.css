@@ -212,7 +212,7 @@ html, body {
 
 .bottom-nav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-surface);
 }
@@ -223,6 +223,7 @@ html, body {
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -261,7 +262,6 @@ html, body {
   }
 }
 
-/* D-012 & R9: Bangla-safe native print-to-PDF styling */
 @media print {
   .top-bar, .bottom-nav, .composer, .chat-controls, .no-print {
     display: none !important;

@@ -1,3 +1,4 @@
+import { runWebsiteAudit } from './adapters/auditRunner.js';
 import { createGeminiAdapter } from './adapters/gemini.js';
 import { createOpenAiCompatAdapter } from './adapters/openaiCompat.js';
 import { createExaSearchAdapter, createTavilySearchAdapter } from './adapters/search.js';
@@ -27,7 +28,7 @@ const { renderSafeMarkdown } = createSanitizer(window);
 
 const state = {
   lang: 'bn',
-  tab: 'chat', // 'chat' | 'research' | 'history' | 'settings'
+  tab: 'chat', // 'chat' | 'research' | 'audit' | 'history' | 'settings'
   hasVault: false,
   unlocked: false,
   chats: [],
@@ -42,6 +43,11 @@ const state = {
   researchAbort: null,
   researchProgress: null,
   researchResult: null,
+  auditRunning: false,
+  auditAbort: null,
+  auditProgress: null,
+  auditResult: null,
+  auditError: '',
   isOffline: !navigator.onLine,
 };
 
@@ -53,6 +59,20 @@ function makeAdapter(providerId) {
 function makeSearchAdapter(searchId) {
   if (searchId === 'exa') return createExaSearchAdapter({ transport });
   return createTavilySearchAdapter({ transport });
+}
+
+function makeWorkerPageFetcher() {
+  if (!state.workerUrl) return null;
+  const endpoint = `${state.workerUrl.replace(/\/+$/, '')}/v1/fetch`;
+  return async (url, signal) => {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      signal,
+    });
+    return res.json();
+  };
 }
 
 function getActiveChat() {
@@ -131,6 +151,42 @@ function getSearchSlots() {
   return vault.listKeySlots().filter((s) => searchIds.has(s.providerId));
 }
 
+function downloadTextFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function renderReportExportButtons(container, prefix, markdown) {
+  const actionsRow = document.createElement('div');
+  actionsRow.className = 'row-wrap no-print';
+
+  const printBtn = document.createElement('button');
+  printBtn.type = 'button';
+  printBtn.className = 'btn btn-primary';
+  printBtn.textContent = t(state.lang, 'printPdfBtn');
+  printBtn.onclick = () => window.print();
+
+  const mdBtn = document.createElement('button');
+  mdBtn.type = 'button';
+  mdBtn.className = 'btn';
+  mdBtn.textContent = t(state.lang, 'exportMdBtn');
+  mdBtn.onclick = () => downloadTextFile(`${prefix}-${Date.now()}.md`, markdown, 'text/markdown');
+
+  const txtBtn = document.createElement('button');
+  txtBtn.type = 'button';
+  txtBtn.className = 'btn';
+  txtBtn.textContent = t(state.lang, 'exportTxtBtn');
+  txtBtn.onclick = () => downloadTextFile(`${prefix}-${Date.now()}.txt`, markdown, 'text/plain');
+
+  actionsRow.append(printBtn, mdBtn, txtBtn);
+  container.appendChild(actionsRow);
+}
+
 function renderHeader(root) {
   const header = document.createElement('header');
   header.className = 'top-bar';
@@ -175,9 +231,7 @@ function renderVaultGate(main) {
   card.className = 'vault-card';
 
   const h2 = document.createElement('h2');
-  h2.textContent = state.hasVault
-    ? t(state.lang, 'unlockVaultTitle')
-    : t(state.lang, 'createVaultTitle');
+  h2.textContent = state.hasVault ? t(state.lang, 'unlockVaultTitle') : t(state.lang, 'createVaultTitle');
 
   const note = document.createElement('p');
   note.className = 'muted-text';
@@ -200,9 +254,7 @@ function renderVaultGate(main) {
   const submitBtn = document.createElement('button');
   submitBtn.type = 'submit';
   submitBtn.className = 'btn btn-primary';
-  submitBtn.textContent = state.hasVault
-    ? t(state.lang, 'unlockBtn')
-    : t(state.lang, 'createVaultBtn');
+  submitBtn.textContent = state.hasVault ? t(state.lang, 'unlockBtn') : t(state.lang, 'createVaultBtn');
 
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -502,7 +554,7 @@ function renderResearchTab(shell) {
     for (const s of aiSlots) {
       const opt = document.createElement('option');
       opt.value = s.slotId;
-      opt.textContent = `${s.label}`;
+      opt.textContent = s.label;
       aiSel.appendChild(opt);
     }
 
@@ -511,7 +563,7 @@ function renderResearchTab(shell) {
     for (const s of searchSlots) {
       const opt = document.createElement('option');
       opt.value = s.slotId;
-      opt.textContent = `${s.label}`;
+      opt.textContent = s.label;
       searchSel.appendChild(opt);
     }
 
@@ -538,18 +590,6 @@ function renderResearchTab(shell) {
       state.researchProgress = { step: 'plan', status: 'running', sourcesCount: 0 };
       render();
 
-      const pageFetcher = state.workerUrl
-        ? async (url, signal) => {
-            const res = await fetch(`${state.workerUrl.replace(/\/+$/, '')}/v1/fetch`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ url }),
-              signal,
-            });
-            return res.json();
-          }
-        : null;
-
       const res = await runResearchPipeline({
         query: q,
         aiAdapter: makeAdapter(aiSlot.providerId),
@@ -557,7 +597,7 @@ function renderResearchTab(shell) {
         aiSlotId: aiSlot.slotId,
         searchAdapter: makeSearchAdapter(sSlot.providerId),
         searchSlotId: sSlot.slotId,
-        pageFetcher,
+        pageFetcher: makeWorkerPageFetcher(),
         signal: state.researchAbort.signal,
         onProgress: (p) => {
           state.researchProgress = p;
@@ -589,49 +629,104 @@ function renderResearchTab(shell) {
   main.appendChild(card);
 
   if (state.researchResult) {
-    const actionsRow = document.createElement('div');
-    actionsRow.className = 'row-wrap no-print';
-
-    const printBtn = document.createElement('button');
-    printBtn.type = 'button';
-    printBtn.className = 'btn btn-primary';
-    printBtn.textContent = t(state.lang, 'printPdfBtn');
-    printBtn.onclick = () => window.print();
-
-    const mdBtn = document.createElement('button');
-    mdBtn.type = 'button';
-    mdBtn.className = 'btn';
-    mdBtn.textContent = t(state.lang, 'exportMdBtn');
-    mdBtn.onclick = () => {
-      const blob = new Blob([state.researchResult.reportMarkdown], { type: 'text/markdown' });
-      const u = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = u;
-      a.download = `somadhan-research-${Date.now()}.md`;
-      a.click();
-      URL.revokeObjectURL(u);
-    };
-
-    const txtBtn = document.createElement('button');
-    txtBtn.type = 'button';
-    txtBtn.className = 'btn';
-    txtBtn.textContent = t(state.lang, 'exportTxtBtn');
-    txtBtn.onclick = () => {
-      const blob = new Blob([state.researchResult.reportMarkdown], { type: 'text/plain' });
-      const u = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = u;
-      a.download = `somadhan-research-${Date.now()}.txt`;
-      a.click();
-      URL.revokeObjectURL(u);
-    };
-
-    actionsRow.append(printBtn, mdBtn, txtBtn);
-    main.appendChild(actionsRow);
-
+    renderReportExportButtons(main, 'somadhan-research', state.researchResult.reportMarkdown);
     const reportCard = document.createElement('article');
     reportCard.className = 'card printable-report';
     reportCard.innerHTML = renderSafeMarkdown(state.researchResult.reportMarkdown);
+    main.appendChild(reportCard);
+  }
+
+  shell.appendChild(main);
+}
+
+function renderAuditTab(shell) {
+  const main = document.createElement('main');
+  main.className = 'main-area';
+
+  const card = document.createElement('section');
+  card.className = 'card no-print';
+
+  const h2 = document.createElement('h2');
+  h2.textContent = t(state.lang, 'auditTitle');
+
+  const permNote = document.createElement('p');
+  permNote.className = 'muted-text';
+  permNote.textContent = t(state.lang, 'auditPermissionNote');
+
+  const form = document.createElement('form');
+  form.className = 'vault-card';
+  form.style.padding = '0';
+  form.style.border = 'none';
+
+  const urlInput = document.createElement('input');
+  urlInput.type = 'url';
+  urlInput.className = 'input';
+  urlInput.placeholder = t(state.lang, 'auditUrlPlaceholder');
+
+  const errEl = document.createElement('div');
+  errEl.className = 'error-text';
+  if (state.auditError) errEl.textContent = state.auditError;
+
+  const runBtn = document.createElement('button');
+  runBtn.type = state.auditRunning ? 'button' : 'submit';
+  runBtn.className = state.auditRunning ? 'btn btn-danger' : 'btn btn-primary';
+  runBtn.textContent = state.auditRunning ? t(state.lang, 'stopBtn') : t(state.lang, 'startAuditBtn');
+  if (state.auditRunning) {
+    runBtn.onclick = () => state.auditAbort?.abort();
+  }
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (state.auditRunning) return;
+    state.auditError = '';
+    const targetUrl = urlInput.value.trim();
+    if (!targetUrl) return;
+
+    state.auditRunning = true;
+    state.auditAbort = new AbortController();
+    state.auditProgress = { step: 'pagespeed_mobile_desktop', status: 'running' };
+    render();
+
+    try {
+      const res = await runWebsiteAudit({
+        url: targetUrl,
+        transport,
+        pageFetcher: makeWorkerPageFetcher(),
+        signal: state.auditAbort.signal,
+        onProgress: (p) => {
+          state.auditProgress = p;
+          const b = shell.querySelector('#audit-progress-badge');
+          if (b) b.textContent = `Step: ${p.step} | Status: ${p.status}`;
+        },
+      });
+      state.auditResult = res;
+    } catch (err) {
+      state.auditError = err.message;
+    } finally {
+      state.auditRunning = false;
+      state.auditAbort = null;
+      render();
+    }
+  };
+
+  form.append(urlInput, errEl, runBtn);
+  card.append(h2, permNote, form);
+
+  if (state.auditProgress) {
+    const b = document.createElement('div');
+    b.id = 'audit-progress-badge';
+    b.className = 'muted-text';
+    b.textContent = `Step: ${state.auditProgress.step} | Status: ${state.auditProgress.status}`;
+    card.appendChild(b);
+  }
+
+  main.appendChild(card);
+
+  if (state.auditResult) {
+    renderReportExportButtons(main, 'somadhan-audit', state.auditResult.reportMarkdown);
+    const reportCard = document.createElement('article');
+    reportCard.className = 'card printable-report';
+    reportCard.innerHTML = renderSafeMarkdown(state.auditResult.reportMarkdown);
     main.appendChild(reportCard);
   }
 
@@ -768,7 +863,6 @@ function renderSettingsTab(shell) {
     main.appendChild(card);
   }
 
-  // Search Providers & Optional BYO Worker
   const searchHeading = document.createElement('h2');
   searchHeading.textContent = t(state.lang, 'searchProvidersTitle');
   main.appendChild(searchHeading);
@@ -857,13 +951,7 @@ function renderSettingsTab(shell) {
   exportBtn.textContent = t(state.lang, 'exportChatsBtn');
   exportBtn.onclick = async () => {
     const data = await exportChatsSafe();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `somadhan-ai-chats-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(`somadhan-ai-chats-${Date.now()}.json`, JSON.stringify(data, null, 2), 'application/json');
   };
 
   const importInput = document.createElement('input');
@@ -987,6 +1075,7 @@ function render() {
   } else {
     if (state.tab === 'chat') renderChatTab(shell);
     else if (state.tab === 'research') renderResearchTab(shell);
+    else if (state.tab === 'audit') renderAuditTab(shell);
     else if (state.tab === 'settings') renderSettingsTab(shell);
     else renderHistoryTab(shell);
 
@@ -995,6 +1084,7 @@ function render() {
     for (const [tabKey, labelKey] of [
       ['chat', 'navChat'],
       ['research', 'navResearch'],
+      ['audit', 'navAudit'],
       ['history', 'navHistory'],
       ['settings', 'navSettings'],
     ]) {

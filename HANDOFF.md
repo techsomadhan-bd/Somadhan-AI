@@ -8,12 +8,13 @@
 - **Rules Reference:** docs/AGENT_MASTER_PROMPT.txt
 
 ## 1. Current Verified State
-- **Last Completed Stage:** Stage 1 (Vault, DB, Transport, Gemini/OpenAI-compat Adapters, Sanitizer, Secret Guard, Bangla/English UI — 21 tests + Vite build passed)
-- **Current Stage:** Stage 2 (Research Mode — SSRF, BYO Worker `/v1/fetch`, Tavily/Exa adapters, 7-step deterministic pipeline, citation validator, Bangla-safe print-to-PDF)
+- **Last Completed Stage:** Stage 2 (Research Mode — SSRF, BYO Worker, Tavily/Exa, 7-step pipeline, Citation Validator, 25 tests passed)
+- **Current Stage:** Stage 3 (Website Audit Mode — PageSpeed Insights v5 Mobile+Desktop, Passive Security Headers/SEO/Robots/Sitemap, MDN Observatory, Coverage/Unavailable disclosure, Audit UI)
 
 ## 2. Next Exact Task
-- **Stage 3 — Website Audit Mode:**
-  - Direct browser Google PageSpeed Insights v5 adapter (`src/adapters/pagespeed.js`, mobile + desktop across all 4 categories: performance, seo, accessibility, best-practices per Section 29.2)
-  - Passive header / robots.txt / sitemap.xml / SEO meta checks + MDN HTTP Observatory check
-  - Scored audit report with High/Med/Low prioritized fixes, coverage & unavailable-check disclosure (`F26`, `S10`, `S27`)
-  - Audit tab UI + unit tests (`tests/stage3-audit.test.js`)
+- **Stage 1.5b — Smart Router & Bangla Context Compaction (P-006 order):**
+  - Pure `route()` function (`src/core/router.js`, 26.8) + rule-based task detector (`coding`, `research`, `long_document`, `quick_chat`, `vision`, `bangla`, `audit`, `private`)
+  - Composer one-tap model override pill (`F31`)
+  - Strict Private-mode isolation (`S26` & `T-S26`: zero cloud failover when Private)
+  - Automatic 429/timeout pre-first-token failover (`F13`, `26.6`) + Token-aware Bangla context compaction (`F33`)
+  - 24 synthetic prompt routing test suite (Section 9)
