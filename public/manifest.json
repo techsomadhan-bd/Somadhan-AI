@@ -1,0 +1,19 @@
+{
+  "name": "Somadhan-AI",
+  "short_name": "Somadhan-AI",
+  "description": "Free offline-friendly BYOK AI Chatbot, Research & Website Audit App by TechSomadhan",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1120",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
