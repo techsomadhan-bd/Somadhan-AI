@@ -26,6 +26,7 @@ import {
   setMeta,
 } from './storage/db.js';
 import { KeyVault } from './storage/vault.js';
+import { createNativePageFetcher, isCapacitorNative } from './transport/nativeTransport.js';
 import { createWebTransport } from './transport/webTransport.js';
 import { createThrottledStreamRenderer } from './ui/streamThrottle.js';
 
@@ -40,9 +41,9 @@ const state = {
   unlocked: false,
   chats: [],
   activeChatId: null,
-  selectedSlotId: 'auto', // 'auto' or explicit slotId
+  selectedSlotId: 'auto',
   selectedModelId: '',
-  privacyLevel: 'normal', // 'normal' | 'private'
+  privacyLevel: 'normal',
   cooldowns: {},
   modelsByProvider: {},
   workerUrl: '',
@@ -69,7 +70,11 @@ function makeSearchAdapter(searchId) {
   return createTavilySearchAdapter({ transport });
 }
 
-function createWorkerPageFetcher() {
+function createPageFetcher() {
+  // D-018: APK uses native HTTP directly without requiring a proxy
+  const nativeFetcher = createNativePageFetcher(window);
+  if (nativeFetcher) return nativeFetcher;
+
   if (!state.workerUrl) return null;
   const endpoint = `${state.workerUrl.replace(/\/+$/, '')}/v1/fetch`;
   return async (url, signal) => {
@@ -113,6 +118,14 @@ async function refreshChats() {
 
 async function init() {
   requestPersistentStorage();
+  if (
+    !isCapacitorNative(window) &&
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost')
+  ) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
   const savedLang = await getMeta('ui_lang');
   if (savedLang === 'en' || savedLang === 'bn') state.lang = savedLang;
 
@@ -649,7 +662,7 @@ function renderResearchTab(shell) {
         aiSlotId: aiSlot.slotId,
         searchAdapter: makeSearchAdapter(sSlot.providerId),
         searchSlotId: sSlot.slotId,
-        pageFetcher: createWorkerPageFetcher(),
+        pageFetcher: createPageFetcher(),
         signal: state.researchAbort.signal,
         onProgress: (p) => {
           state.researchProgress = p;
@@ -750,7 +763,7 @@ function renderAuditTab(shell) {
       psiAdapter.auditBoth({ url: safeUrl, signal: state.auditAbort.signal }),
       runPassiveSiteChecks({
         url: safeUrl,
-        pageFetcher: createWorkerPageFetcher(),
+        pageFetcher: createPageFetcher(),
         signal: state.auditAbort.signal,
       }),
       obsAdapter.scanHost({ url: safeUrl, signal: state.auditAbort.signal }),
